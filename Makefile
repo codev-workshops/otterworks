@@ -579,6 +579,8 @@ cw-trail: ## CloudTrail events from devin-cw-* identities in the last two hours
 
 # legacy-portal-serverless: Terraform root infrastructure/terraform/legacy-portal-serverless, one state per run token.
 # Transcripts go to .demo/legacy-portal/<token>/. See docs/aws-legacy-portal/README.md.
+# LP_ATTACH_BUILDER_POLICY=false skips the shared builder role lookup and attachment (default true).
+export LP_ATTACH_BUILDER_POLICY
 LP = RUN=$(RUN) CTX=$(CTX) STAGE=$(STAGE) scripts/lp-serverless.sh
 
 lp-up: ## Apply the legacy-portal serverless stack for a run (RUN=lp-<yyyymmdd>-<xx>)

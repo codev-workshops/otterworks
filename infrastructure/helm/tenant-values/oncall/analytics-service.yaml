@@ -1,0 +1,6 @@
+strategy:
+  type: Recreate
+startupWarmup: true
+livenessFailureThreshold: 6
+config:
+  ONCALL_PAGING_ELIGIBLE: "true"

@@ -58,6 +58,8 @@ The policy `<token>-builder` is the diff the run makes to `devin-cw-builder`: on
 | `ReadRunDbSecret` | `GetSecretValue`, `DescribeSecret` | The run's secret, tagged `run_token=<token>` |
 | `ReadRunLogs` | Filter, get, describe, query and live tail | The run's log groups, tagged `run_token=<token>` |
 
+`LP_ATTACH_BUILDER_POLICY=false` on `make lp-up` and `make lp-down` (Terraform `attach_builder_policy`, default `true`) still creates `<token>-builder` but neither looks up nor attaches to `devin-cw-builder`; `lp-verify-clean` then skips the shared-role attachment check. The setting is not stored with the run: an `lp-up` without it on a run applied with `false` attaches the policy, and `lp-down` deletes `<token>-builder` either way.
+
 The policy grants no `iam:PassRole`, so a session cannot change a function's role. The HTTP API statement is scoped by API id, because API Gateway does not evaluate the parent API's tags on requests to its routes and integrations.
 
 ## Make targets

@@ -1,0 +1,10 @@
+strategy:
+  type: Recreate
+healthCheck:
+  initialDelaySeconds: 10
+  periodSeconds: 5
+livenessFailureThreshold: 2
+monitoring:
+  path: /actuator/prometheus
+config:
+  ONCALL_PAGING_ELIGIBLE: "true"
