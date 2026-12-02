@@ -1,0 +1,109 @@
+module: rating
+rules:
+  - id: RATING-001
+    statement: >-
+      Rating uses the latest overlapping subscription, sums tenant usage across both inclusive
+      period endpoints, and floors usage minus quota and rollover at zero.
+    source:
+      file: services/legacy-billing/db/procs/rating.sql
+      lines: [1, 77]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs: [used_units, quota_units, billable_units]
+    confidence: high
+    scenarios: [RATING-001, RATING-002]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: RATING-002
+    statement: >-
+      Rating uses rollover from periods beginning in the prior three months, excluding the
+      current period and capping the total at twice the current plan quota.
+    source:
+      file: services/legacy-billing/db/procs/rating.sql
+      lines: [1, 77]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs: [rollover_units, billable_units, overage_amount]
+    confidence: high
+    scenarios: [RATING-001, RATING-002]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: RATING-003
+    statement: >-
+      The first 101 billable units are priced at the plan's overage rate; further units cost
+      1.5 times that rate. The combined charge is rounded to cents.
+    source:
+      file: services/legacy-billing/db/procs/rating.sql
+      lines: [1, 77]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs: [first_tier_units, second_tier_units, overage_amount]
+    confidence: high
+    scenarios: [RATING-004, RATING-005, RATING-006]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: RATING-004
+    statement: >-
+      For a subscription suspended within the period, prorate billable units and the rounded
+      charge by the inclusive fraction from suspension through period end, rounding to whole
+      units and cents respectively. Tier unit counts are not prorated.
+    source:
+      file: services/legacy-billing/db/procs/rating.sql
+      lines: [1, 77]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs: [billable_units, overage_amount, first_tier_units, second_tier_units]
+    confidence: high
+    scenarios: [RATING-003]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: RATING-005
+    statement: >-
+      The usage summary returns event counts and summed units by kind, ordered by kind, for
+      the tenant and inclusive date range.
+    source:
+      file: services/legacy-billing/db/procs/rating.sql
+      lines: [79, 93]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs: [kind, event_count, units]
+    confidence: high
+    scenarios: [RATING-007]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: RATING-006
+    statement: >-
+      Finalization upserts the tenant's period and rated result using deterministic IDs, using
+      the latest overlapping subscription on insert and saving unused current quota (floored
+      at zero) as rollover.
+    source:
+      file: services/legacy-billing/db/procs/rating.sql
+      lines: [95, 139]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs:
+      - rating_periods.id
+      - rating_periods.period_end
+      - rating_results.id
+      - rating_results.subscription_id
+      - rating_results.used_units
+      - rating_results.quota_units
+      - rating_results.rollover_units
+      - rating_results.billable_units
+      - rating_results.overage_amount
+    confidence: high
+    scenarios: [RATING-008]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
