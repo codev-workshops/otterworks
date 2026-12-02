@@ -10,7 +10,7 @@ the running PostgreSQL stack, not against a Python reimplementation.
 make procs-up NS=dev
 make procs-list
 make procs-record NS=dev
-make procs-rules-gate MODULE=plans
+make procs-rules-gate ALL=1
 make procs-parity NS=dev
 cd frontend/client-app && npm run dev
 make procs-down NS=dev
@@ -105,8 +105,11 @@ still matches the checked-in procedure files.
 The rules gate is a separate human-approval check:
 
 ```bash
-make procs-rules-gate MODULE=plans
+make procs-rules-gate ALL=1
 ```
 
 It validates the ledger decision, scenario coverage, source ranges, and
 target-test markers before parity is allowed to grade an extracted module.
+Use `MODULE=<module>` instead of `ALL=1` to validate a single ledger. For
+pending modules, skipped target marker stubs document the coverage expected
+when the endpoints are implemented; they do not establish HTTP parity.
