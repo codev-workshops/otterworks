@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from hashlib import md5
 from typing import Protocol
 from uuid import UUID, uuid5
 
@@ -245,7 +245,9 @@ def usage_summary(events: list[UsageEventRow]) -> list[UsageSummaryRow]:
 def finalize_rating(
     repository: RatingRepository, tenant_id: UUID, period_start: date, period_end: date
 ) -> tuple[RatingPeriodRow, RatingResultRow]:
-    period_id = UUID(md5(f"{tenant_id}{period_start}".encode(), usedforsecurity=False).hexdigest())
+    period_id = UUID(
+        hashlib.md5(f"{tenant_id}{period_start}".encode(), usedforsecurity=False).hexdigest()
+    )
     period = repository.upsert_rating_period(
         RatingPeriodRow(period_id, tenant_id, period_start, period_end)
     )
@@ -258,7 +260,7 @@ def finalize_rating(
         raise MissingRatingSubscriptionError("no subscription overlaps the rating period")
     result = repository.upsert_rating_result(
         RatingResultRow(
-            id=UUID(md5(str(period_id).encode(), usedforsecurity=False).hexdigest()),
+            id=UUID(hashlib.md5(str(period_id).encode(), usedforsecurity=False).hexdigest()),
             period_id=period_id,
             subscription_id=rating.subscription_id,
             used_units=rating.used_units,
