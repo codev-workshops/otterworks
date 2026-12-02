@@ -7,6 +7,7 @@ from uuid import UUID
 import structlog
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload
 
 from app.models.document import Comment, Document, DocumentVersion, Template
 from app.schemas.document import (
@@ -18,6 +19,8 @@ from app.schemas.document import (
     TemplateCreate,
 )
 from app.services.event_publisher import event_publisher
+
+RECENT_VERSIONS_PER_DOCUMENT = 5
 
 logger = structlog.get_logger()
 
@@ -102,18 +105,35 @@ class DocumentService:
 
         query = base.order_by(Document.updated_at.desc())
         query = query.offset((page - 1) * size).limit(size)
+        query = query.options(raiseload(Document.versions), raiseload(Document.comments))
         result = await self.db.execute(query)
         documents = list(result.scalars().all())
 
-        # TODO: This is slow for large result sets (ETL-445, deferred Q2 2024)
-        for doc in documents:
+        recent_by_doc: dict[UUID, list[DocumentVersion]] = {doc.id: [] for doc in documents}
+        if documents:
+            ranked = (
+                select(
+                    DocumentVersion.id,
+                    func.row_number()
+                    .over(
+                        partition_by=DocumentVersion.document_id,
+                        order_by=DocumentVersion.version_number.desc(),
+                    )
+                    .label("rn"),
+                )
+                .where(DocumentVersion.document_id.in_(recent_by_doc))
+                .subquery()
+            )
             ver_result = await self.db.execute(
                 select(DocumentVersion)
-                .where(DocumentVersion.document_id == doc.id)
-                .order_by(DocumentVersion.version_number.desc())
-                .limit(5)
+                .join(ranked, DocumentVersion.id == ranked.c.id)
+                .where(ranked.c.rn <= RECENT_VERSIONS_PER_DOCUMENT)
+                .order_by(DocumentVersion.document_id, DocumentVersion.version_number.desc())
             )
-            doc.recent_versions = list(ver_result.scalars().all())
+            for version in ver_result.scalars().all():
+                recent_by_doc[version.document_id].append(version)
+        for doc in documents:
+            doc.recent_versions = recent_by_doc[doc.id]
 
         return documents, total
 
