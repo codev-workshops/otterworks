@@ -1,0 +1,76 @@
+module: dunning
+rules:
+  - id: DUNNING-001
+    statement: >-
+      The overdue account list includes invoices marked overdue and issued strictly before the
+      as-of date, ordered by issue timestamp and invoice ID. It returns days since issue, the
+      invoice total, and tenant status.
+    source:
+      file: services/legacy-billing/db/procs/dunning.sql
+      lines: [1, 18]
+    inputs: [p_as_of]
+    outputs: [tenant_id, invoice_id, total, days_overdue, tenant_status]
+    confidence: high
+    scenarios: [DUNNING-001]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: DUNNING-002
+    statement: >-
+      Scheduling creates the next attempt (one plus the highest existing attempt number, or
+      one if none exist) for every invoice marked overdue, without an issue-date filter. It
+      schedules for the as-of date or the following Monday if that date is on a weekend,
+      ignoring conflicts on invoice and attempt number.
+    source:
+      file: services/legacy-billing/db/procs/dunning.sql
+      lines: [20, 51]
+    inputs: [p_as_of]
+    outputs:
+      - dunning_attempts.tenant_id
+      - dunning_attempts.invoice_id
+      - dunning_attempts.attempt_no
+      - dunning_attempts.scheduled_for
+      - dunning_attempts.status
+    confidence: high
+    scenarios: [DUNNING-002, DUNNING-003]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: DUNNING-003
+    statement: >-
+      Suspension applies to active tenants with an overdue invoice issued at least 14 days
+      before the as-of date. It suspends those tenants and their active subscriptions and sets
+      the affected subscriptions' suspension date to the as-of date.
+    source:
+      file: services/legacy-billing/db/procs/dunning.sql
+      lines: [53, 88]
+    inputs: [p_as_of]
+    outputs: [tenants.status, subscriptions.status, subscriptions.suspended_on]
+    confidence: high
+    scenarios: [DUNNING-004]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: DUNNING-004
+    statement: >-
+      When a tenant is suspended, a suspension notification is inserted only if one does not
+      already exist for the tenant at the as-of timestamp. Rerunning after suspension does not
+      add another notification.
+    source:
+      file: services/legacy-billing/db/procs/dunning.sql
+      lines: [53, 88]
+    inputs: [p_as_of]
+    outputs: [notifications.id, notifications.tenant_id, notifications.kind, notifications.sent_at]
+    confidence: high
+    scenarios: [DUNNING-004, DUNNING-005]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.

@@ -1,0 +1,94 @@
+module: invoicing
+rules:
+  - id: INVOICE-001
+    statement: >-
+      The preview returns five lines for the latest overlapping plan's fee, rated usage
+      overage, regional and local tax, and credit. Positive credit balances are capped at the
+      rounded sum of charges and tax and are not consumed by preview.
+    source:
+      file: services/legacy-billing/db/procs/invoicing.sql
+      lines: [1, 60]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs: [line_no, line_type, description, amount, tax_amount, credit_applied, total]
+    confidence: high
+    scenarios: [INVOICE-001, INVOICE-002]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: INVOICE-002
+    statement: >-
+      Preview taxes the plan fee plus usage overage at 8.25% unless the tenant is tax-exempt.
+      The regional and local lines each carry half of that tax in amount and total; tax_amount
+      is zero on all lines.
+    source:
+      file: services/legacy-billing/db/procs/invoicing.sql
+      lines: [1, 60]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs: [line_type, amount, tax_amount, total]
+    confidence: high
+    scenarios: [INVOICE-001, INVOICE-002]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: INVOICE-003
+    statement: >-
+      Issuing finalizes rating, upserts the deterministic invoice as issued, and replaces its
+      lines from preview. The header totals the rounded plan and usage amounts plus
+      individually rounded tax amounts, minus applied credit; the stored credit line uses the
+      preview's negative credit total.
+    source:
+      file: services/legacy-billing/db/procs/invoicing.sql
+      lines: [77, 140]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs:
+      - invoices.id
+      - invoices.status
+      - invoices.subtotal
+      - invoices.tax
+      - invoices.total
+      - invoice_lines.line_no
+      - invoice_lines.line_type
+      - invoice_lines.amount
+    confidence: high
+    scenarios: [INVOICE-003, INVOICE-004, INVOICE-005]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: INVOICE-004
+    statement: >-
+      Issuing consumes positive remaining credit balances up to the applied credit, oldest
+      issue date first and lowest credit note ID first for ties. No balance goes below zero.
+    source:
+      file: services/legacy-billing/db/procs/invoicing.sql
+      lines: [77, 140]
+    inputs: [p_tenant_id, p_period_start, p_period_end]
+    outputs: [credit_notes.remaining_amount]
+    confidence: high
+    scenarios: [INVOICE-003, INVOICE-004]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.
+  - id: INVOICE-005
+    statement: >-
+      The invoice-line lookup returns the requested invoice's persisted line number, type,
+      description, and amount, ordered by line number.
+    source:
+      file: services/legacy-billing/db/procs/invoicing.sql
+      lines: [62, 75]
+    inputs: [p_invoice_id]
+    outputs: [line_no, line_type, description, amount]
+    confidence: high
+    scenarios: [INVOICE-006]
+    decision:
+      status: approved
+      reviewer: product-owner
+      date: "2026-12-02"
+      note: Approved from recorded legacy transcripts.

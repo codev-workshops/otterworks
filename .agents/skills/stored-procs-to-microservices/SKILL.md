@@ -44,8 +44,8 @@ make procs-parity NS=dev MODULE=plans SCENARIO=PLANS-001
 
 `procs-up` builds and waits for healthy Compose services. `procs-list` prints
 module status, scenario count, rule claims, and scenario mappings. A healthy
-rules run prints `Rules gate PASS: plans`. A healthy full parity run prints
-`Parity PASS=5 FAIL=0 SKIP=19` and writes both local report files, which CI
+rules run prints `Rules gate PASS: <module>` for each selected ledger. A healthy
+full parity run prints `Parity PASS=5 FAIL=0 SKIP=19` and writes both local report files, which CI
 uploads as artifacts. Extracted modules
 are graded; pending modules are `SKIP`, never `PASS`.
 
@@ -65,9 +65,12 @@ entrypoints.
 
 ## Ledger and target tests
 
-The plans ledger contains `PLANS-001` through `PLANS-004`. Target tests in
-`services/billing-service/tests/test_domain.py` use
-`@pytest.mark.rule("<id>")`. `make procs-rules-gate MODULE=plans` requires:
+All four modules have ledgers: `PLANS-001`–`PLANS-004`,
+`RATING-001`–`RATING-006`, `INVOICE-001`–`INVOICE-005`, and
+`DUNNING-001`–`DUNNING-004`. Target tests in
+`services/billing-service/tests/` use `@pytest.mark.rule("<id>")`. Pending
+modules use skipped marker stubs until their endpoints are implemented.
+`make procs-rules-gate ALL=1` requires:
 
 - valid ledger schema and required fields;
 - every decision approved/non-pending with reviewer and date;
