@@ -6,7 +6,14 @@ from uuid import UUID
 
 import psycopg
 
-from app.domain import EntitlementRow, PlanRow, SubscriptionRow
+from app.domain import (
+    EntitlementRow,
+    PlanRow,
+    RatingPeriodRow,
+    RatingResultRow,
+    SubscriptionRow,
+    UsageEventRow,
+)
 
 
 class PostgresPlansRepository:
@@ -108,3 +115,92 @@ class PostgresPlansRepository:
             """,
             (subscription_id, tenant_id, plan_id, starts_on, status),
         )
+
+    def find_plan(self, plan_id: UUID) -> PlanRow:
+        row = self.connection.execute(
+            """
+            SELECT id AS plan_id, code, tier, monthly_fee, included_units, overage_rate, active
+            FROM billing_svc.plans
+            WHERE id = %s
+            """,
+            (plan_id,),
+        ).fetchone()
+        return PlanRow(**row)
+
+    def sum_usage(self, tenant_id: UUID, period_start: date, period_end: date) -> int:
+        row = self.connection.execute(
+            """
+            SELECT COALESCE(sum(units), 0)::integer AS units
+            FROM billing_svc.usage_events
+            WHERE tenant_id = %s AND occurred_at::date BETWEEN %s AND %s
+            """,
+            (tenant_id, period_start, period_end),
+        ).fetchone()
+        return row["units"]
+
+    def list_usage_events(
+        self, tenant_id: UUID, period_start: date, period_end: date
+    ) -> list[UsageEventRow]:
+        rows = self.connection.execute(
+            """
+            SELECT id, tenant_id, occurred_at, units, kind
+            FROM billing_svc.usage_events
+            WHERE tenant_id = %s AND occurred_at::date BETWEEN %s AND %s
+            """,
+            (tenant_id, period_start, period_end),
+        ).fetchall()
+        return [UsageEventRow(**row) for row in rows]
+
+    def sum_prior_rollover(self, tenant_id: UUID, since: date, before: date) -> int:
+        row = self.connection.execute(
+            """
+            SELECT COALESCE(sum(rr.rollover_units), 0) AS units
+            FROM billing_svc.rating_results rr
+            JOIN billing_svc.rating_periods rp ON rp.id = rr.period_id
+            WHERE rp.tenant_id = %s AND rp.period_start >= %s AND rp.period_start < %s
+            """,
+            (tenant_id, since, before),
+        ).fetchone()
+        return row["units"]
+
+    def upsert_rating_period(self, period: RatingPeriodRow) -> RatingPeriodRow:
+        row = self.connection.execute(
+            """
+            INSERT INTO billing_svc.rating_periods (id, tenant_id, period_start, period_end)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (tenant_id, period_start) DO UPDATE
+                SET period_end = EXCLUDED.period_end
+            RETURNING id, tenant_id, period_start, period_end
+            """,
+            (period.id, period.tenant_id, period.period_start, period.period_end),
+        ).fetchone()
+        return RatingPeriodRow(**row)
+
+    def upsert_rating_result(self, result: RatingResultRow) -> RatingResultRow:
+        row = self.connection.execute(
+            """
+            INSERT INTO billing_svc.rating_results (
+                id, period_id, subscription_id, used_units, quota_units, rollover_units,
+                billable_units, overage_amount, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::date::timestamptz)
+            ON CONFLICT (id) DO UPDATE SET
+                used_units = EXCLUDED.used_units,
+                rollover_units = EXCLUDED.rollover_units,
+                billable_units = EXCLUDED.billable_units,
+                overage_amount = EXCLUDED.overage_amount
+            RETURNING id, period_id, subscription_id, used_units, quota_units, rollover_units,
+                      billable_units, overage_amount, created_at
+            """,
+            (
+                result.id,
+                result.period_id,
+                result.subscription_id,
+                result.used_units,
+                result.quota_units,
+                result.rollover_units,
+                result.billable_units,
+                result.overage_amount,
+                result.created_at.date(),
+            ),
+        ).fetchone()
+        return RatingResultRow(**row)
