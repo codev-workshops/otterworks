@@ -6,6 +6,7 @@ export interface Person {
   initials: string;
   title: string;
   kind?: "human" | "devin" | "bot";
+  avatarUrl?: string;
 }
 
 export interface ExternalLink {

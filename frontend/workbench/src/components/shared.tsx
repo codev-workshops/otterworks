@@ -38,6 +38,9 @@ export function Avatar({ person, size = "normal" }: { person: Person; size?: "no
   const colors = ["bg-otter-600", "bg-teal-700", "bg-violet-700", "bg-amber-700", "bg-rose-700"];
   const colorIndex = [...person.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % colors.length;
   const dimension = size === "small" ? "h-7 w-7 text-[10px]" : "h-9 w-9 text-xs";
+  if (person.avatarUrl) {
+    return <img src={person.avatarUrl} alt={person.name} title={person.name} className={`inline-block shrink-0 rounded-full object-cover ${dimension}`} />;
+  }
   return (
     <span className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${colors[colorIndex]} ${dimension}`} title={person.name} aria-label={person.name}>
       {person.initials}
