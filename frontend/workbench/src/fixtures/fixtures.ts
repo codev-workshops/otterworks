@@ -37,6 +37,8 @@ const people: Person[] = [
   { id: "rcosta", name: "Rafael Costa", initials: "RC", title: "Mobile engineer" },
   { id: "jlindqvist", name: "Jonas Lindqvist", initials: "JL", title: "Modernization architect" },
   { id: "hbrooks", name: "Hannah Brooks", initials: "HB", title: "Billing programme owner, Finance systems" },
+  { id: "ashan", name: "Ashan", initials: "AS", title: "Applied AI engineer", avatarUrl: "/avatars/ashan.jpg" },
+  { id: "adissanayake", name: "Aruna Dissanayake", initials: "AD", title: "Engineering leader", avatarUrl: "/avatars/aruna-dissanayake.jpg" },
   { id: "devin", name: "Devin", initials: "DV", title: "AI software engineer", kind: "devin" },
   { id: "alertmanager", name: "Alertmanager", initials: "AM", title: "Prometheus alerts", kind: "bot" },
   { id: "awsalarms", name: "AWS alarms", initials: "AW", title: "CloudWatch alarm notifications", kind: "bot" },

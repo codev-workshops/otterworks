@@ -177,7 +177,11 @@ export function ItsmRecordPage({ section, number }: { section: Exclude<RecordSec
                   const author = personFor(fixtures.people, note.authorId);
                   return (
                     <li key={`${note.at}-${index}`} className="flex gap-3 border-b border-otter-100 pb-4">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-otter-100 text-xs font-semibold text-otter-700">{author.initials}</span>
+                      {author.avatarUrl ? (
+                        <img src={author.avatarUrl} alt={author.name} title={author.name} className="h-8 w-8 shrink-0 rounded-full object-cover" />
+                      ) : (
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-otter-100 text-xs font-semibold text-otter-700">{author.initials}</span>
+                      )}
                       <div><div className="flex flex-wrap items-baseline gap-2"><span className="font-medium text-otter-900">{author.name}</span><time className="text-xs text-slate-500">{formatUtc(note.at)}</time></div><div className="mt-2 text-sm leading-6 text-slate-700"><MarkdownText text={note.text} /></div></div>
                     </li>
                   );
