@@ -219,6 +219,44 @@ describe('CollaborationManager', () => {
   });
 
   describe('Document Updates', () => {
+    it('should sync the latest revision when reconnect caching is enabled', async () => {
+      const previous = process.env.COLLAB_RECONNECT_CACHE;
+      const editor = await connectClient('user-cache-editor', 'Alice');
+      const viewer = await connectClient('user-cache-viewer', 'Bob');
+      const documentId = 'doc-cache-test';
+      const doc = new Y.Doc();
+      const synced = new Y.Doc();
+      const join = (client: ClientSocket) =>
+        new Promise<string>((resolve) => {
+          client.once('sync-document', ({ state }) => resolve(state));
+          client.emit('join-document', { documentId });
+        });
+
+      try {
+        process.env.COLLAB_RECONNECT_CACHE = 'true';
+        Y.applyUpdate(doc, Buffer.from(await join(editor), 'base64'));
+        await join(viewer);
+        const received = new Promise<void>((resolve) => {
+          viewer.once('document-update', () => resolve());
+        });
+        doc.getText('content').insert(0, 'Latest revision');
+        editor.emit('document-update', {
+          documentId,
+          update: Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64'),
+        });
+        await received;
+        Y.applyUpdate(synced, Buffer.from(await join(viewer), 'base64'));
+        expect(synced.getText('content').toString()).toBe('Latest revision');
+      } finally {
+        if (previous === undefined) delete process.env.COLLAB_RECONNECT_CACHE;
+        else process.env.COLLAB_RECONNECT_CACHE = previous;
+        editor.disconnect();
+        viewer.disconnect();
+        doc.destroy();
+        synced.destroy();
+      }
+    });
+
     it('should broadcast document updates to other clients', async () => {
       const client1 = await connectClient('user-update-1', 'Alice');
       const client2 = await connectClient('user-update-2', 'Bob');

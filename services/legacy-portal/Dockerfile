@@ -4,6 +4,15 @@
 # deploy path — it is the rehost / decomposition "before" state.
 FROM maven:3.9-eclipse-temurin-11 AS builder
 
+# Resolve Maven Central through a mirror: anonymous repo.maven.apache.org pulls get
+# rate-limited (HTTP 429) on shared build hosts. Build with --build-arg MAVEN_MIRROR= to disable.
+ARG MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/
+RUN if [ -n "$MAVEN_MIRROR" ]; then mkdir -p /root/.m2 && printf '%s\n' \
+      '<settings><mirrors><mirror>' \
+      '<id>central-mirror</id><mirrorOf>central</mirrorOf>' \
+      "<url>$MAVEN_MIRROR</url>" \
+      '</mirror></mirrors></settings>' > /root/.m2/settings.xml; fi
+
 WORKDIR /app
 COPY pom.xml .
 # Download dependencies first for Docker layer caching.

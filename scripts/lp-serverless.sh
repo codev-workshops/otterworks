@@ -3,7 +3,8 @@
 # plus the Java deploys through CodeDeploy, the bad-build drill and the page status.
 #   scripts/lp-serverless.sh up|replay|status|reset|down|verify-clean|deploy|break|heal|page-status
 # Inputs come from the environment: RUN (lp-<yyyymmdd>-<two letters or digits>), CTX, STAGE, EXPIRES_DAYS,
-# MVN_FLAGS (extra Maven arguments for deploy), SKIP_BUILD=1 (deploy the jars already in target/).
+# MVN_FLAGS (extra Maven arguments for deploy), SKIP_BUILD=1 (deploy the jars already in target/),
+# LP_ATTACH_BUILDER_POLICY=false (up/down without looking up or attaching to the shared builder role).
 # Every command writes a transcript to .demo/legacy-portal/<token>/<command>-<UTC time>.log with the
 # AWS account number replaced by <account>.
 set -euo pipefail
@@ -16,6 +17,7 @@ export AWS_REGION="${AWS_REGION:-us-east-1}"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-${AWS_REGION}}"
 export AWS_PAGER="" TF_IN_AUTOMATION=1
 CMD="${1:-}"; shift || true
+case "${LP_ATTACH_BUILDER_POLICY:-}" in ""|true|false) ;; *) echo "lp-serverless: LP_ATTACH_BUILDER_POLICY must be true or false" >&2; exit 2 ;; esac
 
 die() { echo "lp-serverless: $*" >&2; exit 2; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -51,6 +53,9 @@ tf_vars() {
     date -u -d "+${EXPIRES_DAYS:-2} days" +%Y-%m-%d > "$expires_file"
   fi
   TF_VARS=(-var "run_token=${RUN}" -var "expires=$(cat "$expires_file")")
+  if [ -n "${LP_ATTACH_BUILDER_POLICY:-}" ]; then
+    TF_VARS+=(-var "attach_builder_policy=${LP_ATTACH_BUILDER_POLICY}")
+  fi
 }
 
 # Same loader as cloudworker/cw.sh webhook_env, with the org secrets first: LP_WEBHOOK_URL
@@ -226,7 +231,9 @@ cmd_verify_clean() {
   check_gone aws rds describe-db-clusters --db-cluster-identifier "$RUN"
   n="$(aws apigatewayv2 get-apis --query "length(Items[?Name=='${RUN}'])" --output text)"
   echo "  HTTP APIs named ${RUN}: ${n}"; [ "$n" = 0 ] || left=1
-  if aws iam list-attached-role-policies --role-name devin-cw-builder --query 'AttachedPolicies[].PolicyName' --output text | grep -qw "${RUN}-builder"; then
+  if [ "${LP_ATTACH_BUILDER_POLICY:-true}" = false ]; then
+    echo "  shared builder role check skipped (LP_ATTACH_BUILDER_POLICY=false)"
+  elif aws iam list-attached-role-policies --role-name devin-cw-builder --query 'AttachedPolicies[].PolicyName' --output text | grep -qw "${RUN}-builder"; then
     echo "  still attached to devin-cw-builder: ${RUN}-builder"; left=1
   else
     echo "  not attached to devin-cw-builder: ${RUN}-builder"

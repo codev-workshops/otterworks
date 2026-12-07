@@ -1,0 +1,45 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform-oncall
+  namespace: otterworks-oncall
+spec:
+  groups:
+    - name: platform-oncall
+      interval: 15s
+      rules:
+        - alert: OnCallContainerOOMKilled
+          expr: |
+            (kube_pod_container_status_last_terminated_reason{namespace="otterworks-oncall",container=~"document-service|collab-service",reason="OOMKilled"} == 1)
+            and on (namespace,pod,container)
+            (increase(kube_pod_container_status_restarts_total{namespace="otterworks-oncall"}[5m]) > 0)
+            and on (namespace,container)
+            label_replace(kube_configmap_info{namespace="otterworks-oncall",configmap=~"oncall-paging-enabled-.+"}, "container", "$1", "configmap", "oncall-paging-enabled-(.+)")
+          labels: {page: devin, severity: page, oncall_track: platform-oncall}
+          annotations:
+            summary: "{{ $labels.container }} was OOMKilled"
+        - alert: OnCallContainerCrashLoop
+          expr: |
+            max_over_time(kube_pod_container_status_waiting_reason{namespace="otterworks-oncall",container=~"file-service|auth-service",reason="CrashLoopBackOff"}[3m]) == 1
+            and on (namespace,container)
+            label_replace(kube_configmap_info{namespace="otterworks-oncall",configmap=~"oncall-paging-enabled-.+"}, "container", "$1", "configmap", "oncall-paging-enabled-(.+)")
+          labels: {page: devin, severity: page, oncall_track: platform-oncall}
+          annotations:
+            summary: "{{ $labels.container }} entered CrashLoopBackOff"
+        - alert: OnCallContainerRestarting
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace="otterworks-oncall",container=~"document-service|collab-service|file-service|auth-service|analytics-service|report-service"}[5m]) > 0
+            and on (namespace,container)
+            label_replace(kube_configmap_info{namespace="otterworks-oncall",configmap=~"oncall-paging-enabled-.+"}, "container", "$1", "configmap", "oncall-paging-enabled-(.+)")
+          labels: {page: devin, severity: page, oncall_track: platform-oncall}
+          annotations:
+            summary: "{{ $labels.container }} restarted"
+        - alert: OnCallRolloutUnavailable
+          expr: |
+            max_over_time(kube_deployment_status_replicas_unavailable{namespace="otterworks-oncall",deployment=~"document-service|collab-service|file-service|auth-service|analytics-service|report-service"}[3m]) > 0
+            and on (namespace,deployment)
+            label_replace(kube_configmap_info{namespace="otterworks-oncall",configmap=~"oncall-paging-enabled-.+"}, "deployment", "$1", "configmap", "oncall-paging-enabled-(.+)")
+          for: 30s
+          labels: {page: devin, severity: page, oncall_track: platform-oncall}
+          annotations:
+            summary: "{{ $labels.deployment }} lost ready replicas"

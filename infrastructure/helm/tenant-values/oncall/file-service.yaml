@@ -1,0 +1,4 @@
+strategy:
+  type: Recreate
+config:
+  ONCALL_PAGING_ELIGIBLE: "true"

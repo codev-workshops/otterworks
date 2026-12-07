@@ -1,0 +1,62 @@
+rule_files:
+  - rules.yaml
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'kube_configmap_info{namespace="otterworks-oncall",configmap="oncall-paging-enabled-document-service"}'
+        values: '1 1 1 1 1 1 1 1 1 stale'
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="otterworks-oncall",pod="document-service-abc",container="document-service",reason="OOMKilled"}'
+        values: '0 0 0 0 1 1 1 1 1'
+      - series: 'kube_pod_container_status_restarts_total{namespace="otterworks-oncall",pod="document-service-abc",container="document-service"}'
+        values: '0 0 0 0 1 1 1 1 1'
+      - series: 'kube_deployment_status_replicas_unavailable{namespace="otterworks-oncall",deployment="document-service"}'
+        values: '0 0 0 0 1 1 0 0 0'
+      - series: 'kube_pod_container_status_waiting_reason{namespace="otterworks-main",pod="file-service-xyz",container="file-service",reason="CrashLoopBackOff"}'
+        values: '1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: OnCallContainerOOMKilled
+        exp_alerts:
+          - exp_labels:
+              page: devin
+              severity: page
+              oncall_track: platform-oncall
+              namespace: otterworks-oncall
+              pod: document-service-abc
+              container: document-service
+              reason: OOMKilled
+            exp_annotations: {summary: "document-service was OOMKilled"}
+      - eval_time: 2m
+        alertname: OnCallContainerRestarting
+        exp_alerts:
+          - exp_labels:
+              page: devin
+              severity: page
+              oncall_track: platform-oncall
+              namespace: otterworks-oncall
+              pod: document-service-abc
+              container: document-service
+            exp_annotations: {summary: "document-service restarted"}
+      - eval_time: 2m
+        alertname: OnCallRolloutUnavailable
+        exp_alerts:
+          - exp_labels:
+              page: devin
+              severity: page
+              oncall_track: platform-oncall
+              namespace: otterworks-oncall
+              deployment: document-service
+            exp_annotations: {summary: "document-service lost ready replicas"}
+      - eval_time: 2m
+        alertname: OnCallContainerCrashLoop
+        exp_alerts: []
+      - eval_time: 2m15s
+        alertname: OnCallContainerOOMKilled
+        exp_alerts: []
+      - eval_time: 2m15s
+        alertname: OnCallContainerRestarting
+        exp_alerts: []
+      - eval_time: 2m15s
+        alertname: OnCallRolloutUnavailable
+        exp_alerts: []

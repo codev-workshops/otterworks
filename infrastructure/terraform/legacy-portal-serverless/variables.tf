@@ -38,6 +38,12 @@ variable "builder_role_name" {
   default     = "devin-cw-builder"
 }
 
+variable "attach_builder_policy" {
+  description = "Look up builder_role_name and attach the run-scoped policy to it. false creates the policy but leaves the shared role untouched."
+  type        = bool
+  default     = true
+}
+
 variable "contexts" {
   description = "Bounded contexts of services/legacy-portal. One Lambda function each, keyed by context name, with its Postgres schema and route prefix."
   type = map(object({
