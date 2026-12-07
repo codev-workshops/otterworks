@@ -54,6 +54,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+telemetry.setup_sentry()
 telemetry.instrument_sql()
 telemetry.instrument_app(app)
 telemetry.setup_tracing(app, engine)
@@ -66,6 +67,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+telemetry.log_request_problems(app)
 
 app.include_router(health.router)
 app.include_router(documents.router, prefix="/api/v1/documents", tags=["documents"])

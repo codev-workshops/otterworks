@@ -144,3 +144,32 @@ exact webhook payload the last page delivered locally
 are in the `alert-sink` pod logs in namespace `monitoring`. The automation's
 trigger, prompt, budget and network policy are in
 [`docs/incident-responder/automation.md`](../docs/incident-responder/automation.md).
+
+## Grafana Cloud Loki and Sentry (opt-in)
+
+`make incident-up GRAFANA_CLOUD=1` layers `docker-compose.grafana-cloud.yml` on
+the stack: document-service logs go through the Docker fluentd driver to a
+Fluent Bit container (`observability/logging/fluentbit-grafana-cloud.conf`) and
+on to the hosted Loki of a Grafana Cloud stack, and unhandled errors are
+reported to Sentry. Pass `GRAFANA_CLOUD=1` to the other `incident-*` targets as
+well so the harness recreates the service with the same files.
+
+| Variable | Value |
+|---|---|
+| `GRAFANA_LOKI_HOST` | Loki push host, e.g. `logs-prod-053-prod-us-east-6.grafana.net` |
+| `GRAFANA_LOKI_USER` | numeric Loki user of the stack |
+| `GRAFANA_LOKI_WRITE_TOKEN` | access-policy token with `logs:write` (environment only) |
+| `SENTRY_DSN` | project DSN; unset leaves Sentry off |
+| `SENTRY_SAMPLE_RATE` | share of errors sent, default `0.1` (an armed `log-flood` fails every request) |
+
+Streams carry `job="otterworks"`, `service_name`, `env` and `level`. The service
+logs `request_failed` (5xx or an unhandled exception, with the error) and
+`request_slow` (1 s or more); healthy requests stay quiet:
+
+```logql
+sum(count_over_time({job="otterworks", service_name="document-service", level="error"} | json | event="request_failed" [1m]))
+```
+
+Sentry events never include frame locals or request bodies: with `log-flood`
+armed those hold whole response bodies, which leaked content and ran the
+container out of memory within 30 s.

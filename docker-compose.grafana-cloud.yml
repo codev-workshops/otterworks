@@ -1,0 +1,48 @@
+# Grafana Cloud overlay (opt-in): ships document-service logs to the hosted Loki
+# of a Grafana Cloud stack and turns on Sentry error reporting. Layer it on the
+# incident stack with `make incident-up GRAFANA_CLOUD=1`.
+#
+# GRAFANA_LOKI_HOST         Loki push host, e.g. logs-prod-053-prod-us-east-6.grafana.net
+# GRAFANA_LOKI_USER         Loki user (numeric instance id)
+# GRAFANA_LOKI_WRITE_TOKEN  access-policy token with logs:write (never commit it)
+# SENTRY_DSN                Sentry project DSN (optional; unset leaves Sentry off)
+# SENTRY_SAMPLE_RATE        share of errors sent to Sentry (default 0.1: an armed scenario
+#                           fails every request, which would drain a small event quota)
+# OTTERWORKS_ENV            env label on logs and Sentry events (default demo)
+
+services:
+  fluent-bit-loki:
+    image: fluent/fluent-bit:3.0
+    container_name: otterworks-fluent-bit-loki
+    environment:
+      GRAFANA_LOKI_HOST: ${GRAFANA_LOKI_HOST:?set GRAFANA_LOKI_HOST}
+      GRAFANA_LOKI_USER: ${GRAFANA_LOKI_USER:?set GRAFANA_LOKI_USER}
+      GRAFANA_LOKI_WRITE_TOKEN: ${GRAFANA_LOKI_WRITE_TOKEN:?set GRAFANA_LOKI_WRITE_TOKEN}
+      OTTERWORKS_ENV: ${OTTERWORKS_ENV:-demo}
+    ports:
+    # The Docker daemon, not a container, connects to the forward input.
+    - 127.0.0.1:24224:24224
+    volumes:
+    - ./observability/logging/fluentbit-grafana-cloud.conf:/fluent-bit/etc/fluent-bit.conf:ro
+    - ./observability/logging/parsers.conf:/fluent-bit/etc/parsers.conf:ro
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    read_only: true
+    tmpfs:
+    - /tmp
+
+  document-service:
+    environment:
+      DOC_SVC_SENTRY_DSN: ${SENTRY_DSN:-}
+      DOC_SVC_SENTRY_ENVIRONMENT: ${OTTERWORKS_ENV:-demo}
+      DOC_SVC_SENTRY_SAMPLE_RATE: ${SENTRY_SAMPLE_RATE:-0.1}
+    logging:
+      driver: fluentd
+      options:
+        fluentd-address: 127.0.0.1:24224
+        fluentd-async: 'true'
+        tag: service.document-service
+    depends_on:
+      fluent-bit-loki:
+        condition: service_started

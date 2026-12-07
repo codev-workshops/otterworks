@@ -20,6 +20,7 @@ from app.config import settings
 logger = structlog.get_logger()
 
 SERVICE = "document-service"
+SLOW_REQUEST_MS = 1000
 
 LATENCY_BUCKETS = (
     0.005,
@@ -185,6 +186,41 @@ def instrument_app(app: FastAPI) -> None:
         return response
 
 
+def log_request_problems(app: FastAPI) -> None:
+    """Log failed and slow requests to stdout; healthy requests stay quiet.
+
+    Install last so it wraps every other middleware and sees their exceptions.
+    """
+
+    @app.middleware("http")
+    async def _log_problems(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        started = time.perf_counter()
+        fields = {"method": request.method, "path": request.url.path}
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            logger.error(
+                "request_failed",
+                status=500,
+                duration_ms=round((time.perf_counter() - started) * 1000, 1),
+                error=f"{type(exc).__name__}: {exc}",
+                **fields,
+            )
+            raise
+        duration_ms = round((time.perf_counter() - started) * 1000, 1)
+        if response.status_code >= 500:
+            logger.error(
+                "request_failed", status=response.status_code, duration_ms=duration_ms, **fields
+            )
+        elif duration_ms >= SLOW_REQUEST_MS:
+            logger.warning(
+                "request_slow", status=response.status_code, duration_ms=duration_ms, **fields
+            )
+        return response
+
+
 def _default_metrics():  # noqa: ANN202
     from prometheus_fastapi_instrumentator import metrics
 
@@ -193,6 +229,27 @@ def _default_metrics():  # noqa: ANN202
         latency_highr_buckets=LATENCY_BUCKETS,
         latency_lowr_buckets=LATENCY_BUCKETS,
     )
+
+
+def setup_sentry() -> bool:
+    """Report unhandled errors to Sentry when a DSN is configured."""
+    if not settings.sentry_dsn:
+        return False
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=settings.sentry_dsn,
+        environment=settings.sentry_environment,
+        release=f"{settings.app_name}@{settings.app_version}",
+        sample_rate=settings.sentry_sample_rate,
+        traces_sample_rate=settings.sentry_traces_sample_rate,
+        # Frame locals and request bodies can hold whole documents: they would
+        # leak content to Sentry and cost megabytes of memory per event.
+        include_local_variables=False,
+        max_request_body_size="never",
+    )
+    sentry_sdk.set_tag("service", settings.app_name)
+    return True
 
 
 def setup_tracing(app: FastAPI, engine: AsyncEngine) -> None:
