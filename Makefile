@@ -478,6 +478,15 @@ ifdef UI
 INCIDENT_SERVICES += auth-service api-gateway web-app
 endif
 
+# GRAFANA_CLOUD=1 also ships document-service logs to Grafana Cloud Loki and enables Sentry
+# (needs GRAFANA_LOKI_HOST, GRAFANA_LOKI_USER, GRAFANA_LOKI_WRITE_TOKEN; SENTRY_DSN optional).
+ifdef GRAFANA_CLOUD
+INCIDENT_COMPOSE += -f docker-compose.grafana-cloud.yml
+INCIDENT_SERVICES += fluent-bit-loki
+# incident.py recreates document-service itself; give it the same file list.
+export INCIDENT_COMPOSE
+endif
+
 incident-up: ## Start document-service + observability + Alertmanager for the incident demo (UI=1 adds gateway/web-app)
 	$(INCIDENT_COMPOSE) up -d --build $(INCIDENT_SERVICES)
 

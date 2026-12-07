@@ -27,6 +27,7 @@ httpx = "^0.27.0"
 boto3 = "^1.34.0"
 PyJWT = "^2.8.0"
 redis = "^5.0.0"
+sentry-sdk = {extras = ["fastapi"], version = "^2.19.0"}
 # opentelemetry-instrumentation 0.44b0 imports pkg_resources at runtime
 setuptools = ">=69,<81"
 

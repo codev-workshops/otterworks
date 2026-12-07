@@ -24,6 +24,11 @@ class Settings(BaseSettings):
 
     request_log_dir: str = "/var/log/otterworks/document-service"
 
+    sentry_dsn: str = ""
+    sentry_environment: str = "development"
+    sentry_sample_rate: float = 1.0
+    sentry_traces_sample_rate: float = 0.0
+
     rollup_enabled: bool = True
     rollup_interval_seconds: int = 60
 

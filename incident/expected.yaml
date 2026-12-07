@@ -2,14 +2,13 @@
 # re-pin with `make incident-record REASON="..."` -- the reason is kept here
 # so every re-record is auditable in git history.
 recorded:
-  at: '2026-09-24T21:25:31.794577+00:00'
-  git_sha: 3ce8edf0eb9a2016d3559e828fe804bca862b78e
-  reason: 'gate hardening: incident-fingerprint exits 2 on fixture/source drift so
-    preflight scripts fail closed (incident-verify already did); SKILL reset path
-    no longer suggests --image-tag'
+  at: '2026-12-07T14:24:06.477698+00:00'
+  git_sha: 9cc98e42c4a1719a9b3ac6e2823205b275c552c1
+  reason: document-service gains opt-in Sentry reporting and failed/slow request logging;
+    the four planted flaws are unchanged
 fingerprints:
   fixture: ac48eeb2185700996096e9b8c4464c7ed1db9be9751e5acf7de26059bda3efac
-  source: d55ef66d277619b561204c5ff6e7f8ddedbd6e29ebed0ce4477ad08d2eb1ea40
+  source: f741f6208461b2597b98174d602b8e3b0fe719a7d7bfb50427f4796dd5fe49a4
 scenarios:
   n-plus-one:
     alert: DocumentListLatencyHigh
