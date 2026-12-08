@@ -3,7 +3,8 @@
 When the ``request_log`` flag is on, every API request is appended to a JSONL
 file under ``settings.request_log_dir`` together with the response body (up to
 ``RESPONSE_CAPTURE_BYTES``), so support can replay what a customer actually
-received.
+received. The file rotates at ``settings.request_log_max_bytes`` and keeps
+``settings.request_log_backups`` older files, so the log stays bounded.
 """
 
 from __future__ import annotations
@@ -64,9 +65,16 @@ def redact_body(text: str) -> str:
 
 
 class RequestLog:
-    def __init__(self, directory: str) -> None:
+    def __init__(
+        self,
+        directory: str,
+        max_bytes: int = settings.request_log_max_bytes,
+        backups: int = settings.request_log_backups,
+    ) -> None:
         self.directory = directory
         self.path = os.path.join(directory, f"requests-{socket.gethostname()}.jsonl")
+        self.max_bytes = max_bytes
+        self.backups = backups
         self._bytes = self._scan()
 
     def _scan(self) -> int:
@@ -83,12 +91,29 @@ class RequestLog:
         with contextlib.suppress(OSError):
             REQUEST_LOG_CAPACITY_BYTES.labels(SERVICE).set(shutil.disk_usage(self.directory).total)
 
+    def _rotate(self) -> None:
+        """Shift ``path`` -> ``path.1`` -> ... -> ``path.<backups>``, dropping the oldest."""
+        if self.backups == 0:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(self.path)
+        for i in range(self.backups, 0, -1):
+            src = self.path if i == 1 else f"{self.path}.{i - 1}"
+            if os.path.exists(src):
+                os.replace(src, f"{self.path}.{i}")
+        self._bytes = self._scan()
+
     def append(self, record: dict) -> None:
         os.makedirs(self.directory, exist_ok=True)
-        line = json.dumps(record, default=str) + "\n"
-        with open(self.path, "a", encoding="utf-8") as fh:
-            fh.write(line)
-        self._bytes += len(line)
+        data = (json.dumps(record, default=str) + "\n").encode("utf-8")
+        try:
+            size = os.path.getsize(self.path)
+        except OSError:
+            size = 0
+        if size and size + len(data) > self.max_bytes:
+            self._rotate()
+        with open(self.path, "ab") as fh:
+            fh.write(data)
+        self._bytes += len(data)
         self._publish(self._bytes)
 
     def purge(self) -> None:
@@ -142,7 +167,11 @@ def install(app: FastAPI) -> None:
             body = b"".join([chunk async for chunk in _chunks(response)])
             record["duration_ms"] = round((time.perf_counter() - started) * 1000, 2)
             record["response"] = redact_body(body.decode("utf-8", errors="replace"))
-            request_log.append(record)
+            # Logging is best effort: a full volume must not fail the request.
+            try:
+                request_log.append(record)
+            except OSError:
+                logger.exception("request_log_append_failed", path=request.url.path)
             return Response(
                 content=body,
                 status_code=response.status_code,
