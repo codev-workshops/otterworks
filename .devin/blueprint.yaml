@@ -4,7 +4,14 @@ initialize: |
   docker compose -f docker-compose.infra.yml pull
   # Serialized with retries: parallel builds overwhelm Docker's embedded DNS (127.0.0.11)
   # and dependency fetches (e.g. cargo's static.crates.io) intermittently fail to resolve.
-  COMPOSE="docker compose -f docker-compose.infra.yml -f docker-compose.yml"
+  # analytics-service's Dockerfile has no Maven Central mirror (unlike the other JVM services) and
+  # sbt gets HTTP 429 from repo1.maven.org on build hosts. Build it from a copy, outside the repo,
+  # that points sbt at Google's mirror; the compose override selecting it is used for every build here.
+  OW_BP=$HOME/.cache/otterworks-blueprint; mkdir -p "$OW_BP"
+  sed '0,/^FROM .*/s||&\nRUN mkdir -p /root/.sbt \&\& printf "[repositories]\\n  local\\n  maven-central: https://maven-central.storage-download.googleapis.com/maven2/\\n" > /root/.sbt/repositories\nENV SBT_OPTS=-Dsbt.override.build.repos=true|' \
+    services/analytics-service/Dockerfile > "$OW_BP/analytics-service.Dockerfile"
+  printf 'services:\n  analytics-service:\n    build:\n      dockerfile: %s/analytics-service.Dockerfile\n' "$OW_BP" > "$OW_BP/compose.mirror.yml"
+  COMPOSE="docker compose -f docker-compose.infra.yml -f docker-compose.yml -f $OW_BP/compose.mirror.yml"
   for svc in $($COMPOSE config --services); do
     n=0
     until $COMPOSE build "$svc"; do
@@ -82,7 +89,7 @@ initialize: |
   # Seed the "RetailCo enterprise drive" (~2,445 files / 15 departments / 60 docs) through the
   # gateway so a session only runs `make up` to come up data-rich. Postgres, DynamoDB and
   # MeiliSearch land in docker volumes that persist into the snapshot. Idempotent.
-  COMPOSE="docker compose -f docker-compose.infra.yml -f docker-compose.yml"
+  COMPOSE="docker compose -f docker-compose.infra.yml -f docker-compose.yml -f $OW_BP/compose.mirror.yml"
   # Start from clean volumes so Flyway migrations apply consistently at this revision.
   $COMPOSE down -v || true
   docker compose -f docker-compose.infra.yml up -d
