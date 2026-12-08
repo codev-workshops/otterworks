@@ -107,3 +107,45 @@ async def test_large_stream_is_delivered_whole_but_only_a_prefix_is_logged(
     record = json.loads(log_file.read_text())
     assert len(record["response"]) == RESPONSE_CAPTURE_BYTES
     assert record["response_truncated"] is True
+
+
+def test_rotation_keeps_the_file_set_bounded(tmp_path) -> None:
+    log = RequestLog(str(tmp_path), max_bytes=4096, backups=2)
+    record = {"response": "x" * 500}
+    line_bytes = len(json.dumps(record) + "\n")
+    for _ in range(1000):
+        log.append(record)
+
+    files = sorted(p.name for p in tmp_path.iterdir())
+    assert len(files) == 3
+    total = sum(p.stat().st_size for p in tmp_path.iterdir())
+    assert total <= 3 * 4096
+    assert all(p.stat().st_size <= 4096 for p in tmp_path.iterdir())
+    assert total >= 2 * (4096 - line_bytes)
+
+
+def test_rotation_with_no_backups_keeps_one_file(tmp_path) -> None:
+    log = RequestLog(str(tmp_path), max_bytes=1024, backups=0)
+    for _ in range(200):
+        log.append({"response": "y" * 100})
+    (only,) = tmp_path.iterdir()
+    assert only.stat().st_size <= 1024
+
+
+@pytest.mark.asyncio
+async def test_failed_log_write_does_not_fail_the_request(
+    client: AsyncClient,
+    owner_id: uuid.UUID,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FullDisk(RequestLog):
+        def append(self, record: dict) -> None:
+            raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(request_log_module, "flag_active", lambda key: key == FLAG_REQUEST_LOG)
+    monkeypatch.setattr(request_log_module, "request_log", FullDisk(str(tmp_path)))
+
+    resp = await client.get("/api/v1/documents/", params={"owner_id": str(owner_id)})
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 0
