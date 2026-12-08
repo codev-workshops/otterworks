@@ -50,21 +50,22 @@ def test_sentry_initialises_with_dsn(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.asyncio
-async def test_failed_request_is_logged(
-    client: AsyncClient,
-    owner_id: uuid.UUID,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-):
-    from app.middleware import request_log
+async def test_failed_request_is_logged(capsys: pytest.CaptureFixture[str]):
+    from fastapi import FastAPI
+    from httpx import ASGITransport
 
-    def _full(record: dict) -> None:
+    from app import telemetry
+
+    app = FastAPI()
+    telemetry.log_request_problems(app)
+
+    @app.get("/boom")
+    async def boom() -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(request_log, "flag_active", lambda key: True)
-    monkeypatch.setattr(request_log.request_log, "append", _full)
-    with pytest.raises(OSError):
-        await client.get("/api/v1/documents/", params={"owner_id": str(owner_id)})
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        with pytest.raises(OSError):
+            await ac.get("/boom")
     out = capsys.readouterr().out
     assert '"event": "request_failed"' in out
     assert "No space left on device" in out
