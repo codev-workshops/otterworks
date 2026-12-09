@@ -41,6 +41,10 @@ _SECRET_FIELD = re.compile(
 # through and only this much of the body is kept, so one request never holds
 # more than this in memory on the log's account.
 RESPONSE_CAPTURE_BYTES = 1 << 20
+# Keep the on-disk request log bounded (at most (BACKUP_COUNT + 1) * MAX_LOG_BYTES,
+# i.e. 8 MiB with defaults) so debug logging cannot exhaust the log volume.
+MAX_LOG_BYTES = 2 << 20
+BACKUP_COUNT = 3
 
 
 def redact_headers(headers: dict[str, str]) -> dict[str, str]:
@@ -64,10 +68,25 @@ def redact_body(text: str) -> str:
 
 
 class RequestLog:
-    def __init__(self, directory: str) -> None:
+    def __init__(
+        self,
+        directory: str,
+        max_bytes: int = MAX_LOG_BYTES,
+        backup_count: int = BACKUP_COUNT,
+    ) -> None:
         self.directory = directory
         self.path = os.path.join(directory, f"requests-{socket.gethostname()}.jsonl")
+        self.max_bytes = max_bytes
+        self.backup_count = backup_count
         self._bytes = self._scan()
+        self._active_bytes = self._file_size(self.path)
+
+    @staticmethod
+    def _file_size(path: str) -> int:
+        try:
+            return os.path.getsize(path)
+        except OSError:
+            return 0
 
     def _scan(self) -> int:
         try:
@@ -83,12 +102,36 @@ class RequestLog:
         with contextlib.suppress(OSError):
             REQUEST_LOG_CAPACITY_BYTES.labels(SERVICE).set(shutil.disk_usage(self.directory).total)
 
+    def _rotate(self) -> None:
+        if self.backup_count <= 0:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(self.path)
+        else:
+            oldest = f"{self.path}.{self.backup_count}"
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(oldest)
+            for idx in range(self.backup_count - 1, 0, -1):
+                src = f"{self.path}.{idx}"
+                if os.path.exists(src):
+                    os.replace(src, f"{self.path}.{idx + 1}")
+            if os.path.exists(self.path):
+                os.replace(self.path, f"{self.path}.1")
+        self._active_bytes = 0
+        self._bytes = self._scan()
+
     def append(self, record: dict) -> None:
         os.makedirs(self.directory, exist_ok=True)
-        line = json.dumps(record, default=str) + "\n"
-        with open(self.path, "a", encoding="utf-8") as fh:
-            fh.write(line)
-        self._bytes += len(line)
+        encoded = (json.dumps(record, default=str) + "\n").encode("utf-8")
+        if (
+            self.max_bytes > 0
+            and self._active_bytes > 0
+            and self._active_bytes + len(encoded) > self.max_bytes
+        ):
+            self._rotate()
+        with open(self.path, "ab") as fh:
+            fh.write(encoded)
+        self._active_bytes += len(encoded)
+        self._bytes += len(encoded)
         self._publish(self._bytes)
 
     def purge(self) -> None:
@@ -99,6 +142,7 @@ class RequestLog:
                         os.unlink(entry.path)
         except OSError:
             pass
+        self._active_bytes = 0
         self._bytes = self._scan()
 
 
@@ -142,7 +186,10 @@ def install(app: FastAPI) -> None:
             body = b"".join([chunk async for chunk in _chunks(response)])
             record["duration_ms"] = round((time.perf_counter() - started) * 1000, 2)
             record["response"] = redact_body(body.decode("utf-8", errors="replace"))
-            request_log.append(record)
+            try:
+                request_log.append(record)
+            except OSError:
+                logger.exception("request_log_append_failed", path=request.url.path)
             return Response(
                 content=body,
                 status_code=response.status_code,
