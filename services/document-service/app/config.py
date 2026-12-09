@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     otel_enabled: bool = False
 
     request_log_dir: str = "/var/log/otterworks/document-service"
+    request_log_max_bytes: int = 4 * 1024 * 1024
+    request_log_backups: int = 2
 
     sentry_dsn: str = ""
     sentry_environment: str = "development"

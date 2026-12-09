@@ -56,15 +56,14 @@ async def test_failed_request_is_logged(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ):
-    from app.middleware import request_log
+    from app.services.document_service import DocumentService
 
-    def _full(record: dict) -> None:
-        raise OSError(28, "No space left on device")
+    async def _boom(self, *args, **kwargs):
+        raise RuntimeError("boom")
 
-    monkeypatch.setattr(request_log, "flag_active", lambda key: True)
-    monkeypatch.setattr(request_log.request_log, "append", _full)
-    with pytest.raises(OSError):
+    monkeypatch.setattr(DocumentService, "list_documents", _boom)
+    with pytest.raises(RuntimeError, match="boom"):
         await client.get("/api/v1/documents/", params={"owner_id": str(owner_id)})
     out = capsys.readouterr().out
     assert '"event": "request_failed"' in out
-    assert "No space left on device" in out
+    assert "boom" in out
