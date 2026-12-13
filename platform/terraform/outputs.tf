@@ -24,37 +24,37 @@ output "private_subnet_ids" {
 
 output "cluster_name" {
   description = "EKS cluster name"
-  value       = module.eks.cluster_name
+  value       = var.cluster_name
 }
 
 output "cluster_endpoint" {
   description = "EKS cluster API endpoint"
-  value       = module.eks.cluster_endpoint
+  value       = try(module.eks[0].cluster_endpoint, null)
 }
 
 output "cluster_certificate_authority" {
   description = "Base64-encoded cluster CA certificate"
-  value       = module.eks.cluster_certificate_authority
+  value       = try(module.eks[0].cluster_certificate_authority, null)
 }
 
 output "cluster_version" {
   description = "Kubernetes version"
-  value       = module.eks.cluster_version
+  value       = try(module.eks[0].cluster_version, null)
 }
 
 output "oidc_provider_arn" {
   description = "ARN of the OIDC provider for IRSA"
-  value       = module.eks.oidc_provider_arn
+  value       = try(module.eks[0].oidc_provider_arn, null)
 }
 
 output "oidc_provider_url" {
   description = "URL of the OIDC provider"
-  value       = module.eks.oidc_provider_url
+  value       = try(module.eks[0].oidc_provider_url, null)
 }
 
 output "ebs_csi_driver_role_arn" {
   description = "IAM role ARN for the EBS CSI driver"
-  value       = module.eks.ebs_csi_driver_role_arn
+  value       = try(module.eks[0].ebs_csi_driver_role_arn, null)
 }
 
 # --- ECR ---
@@ -66,15 +66,15 @@ output "ecr_repository_urls" {
 
 output "karpenter_controller_role_arn" {
   description = "IAM role ARN the Karpenter controller assumes via IRSA"
-  value       = module.eks.karpenter_controller_role_arn
+  value       = try(module.eks[0].karpenter_controller_role_arn, null)
 }
 
 output "karpenter_node_instance_profile" {
   description = "Instance profile Karpenter launches nodes with"
-  value       = module.eks.karpenter_node_instance_profile
+  value       = try(module.eks[0].karpenter_node_instance_profile, null)
 }
 
 output "karpenter_interruption_queue" {
   description = "SQS queue carrying Spot interruption and rebalance notices"
-  value       = module.eks.karpenter_interruption_queue
+  value       = try(module.eks[0].karpenter_interruption_queue, null)
 }

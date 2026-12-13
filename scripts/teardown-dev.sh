@@ -20,6 +20,16 @@
 # ------------------------------------------------------------------------------
 set -euo pipefail
 
+if [ "${KUBE_BACKEND:-k3s}" = k3s ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      --yes|-y) ;;
+      *) printf 'The k3s path only parks the demo; use scripts/node.sh stop.\n' >&2; exit 2 ;;
+    esac
+  done
+  exec "$(dirname "$0")/node.sh" stop
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 AWS_REGION="${AWS_REGION:-us-east-1}"

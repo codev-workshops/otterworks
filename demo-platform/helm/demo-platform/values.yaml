@@ -16,6 +16,7 @@ awsAccountId: ""
 
 environment: dev
 awsRegion: us-east-1
+kubeBackend: k3s
 eksCluster: otterworks-dev
 platformNamespace: otterworks-platform
 controlTable: otterworks-demo-control
@@ -76,6 +77,7 @@ ingress:
 
 reaper:
   enabled: true
+  suspended: false
   schedule: "*/15 * * * *"
   # Host suffix used when GC-ing tenant Route53 records / building URLs.
   hostSuffix: demo.otterworks.app

@@ -31,7 +31,12 @@ for arg in "$@"; do
 done
 
 require_bins aws kubectl helm
-aws eks update-kubeconfig --name "${EKS_CLUSTER}" --region "${AWS_REGION}" --alias "${EKS_CLUSTER}" >/dev/null
+tenant_kubeconfig
+if [ "${KUBE_BACKEND}" = k3s ]; then
+  kubectl get ingressclass nginx >/dev/null
+  kubectl -n otterworks-platform get service postgres >/dev/null
+  exit 0
+fi
 
 # ---------- 1. Shared ingress-nginx (one controller, one NLB) ----------
 if [ "${INSTALL_INGRESS}" = true ]; then

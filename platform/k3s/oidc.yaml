@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oidc-discovery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: oidc-discovery
+  template:
+    metadata:
+      labels:
+        app: oidc-discovery
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+      containers:
+        - name: discovery
+          image: nginxinc/nginx-unprivileged:1.28-alpine
+          securityContext:
+            allowPrivilegeEscalation: false
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: discovery
+              mountPath: /usr/share/nginx/html
+              readOnly: true
+          resources:
+            requests:
+              cpu: 20m
+              memory: 24Mi
+      volumes:
+        - name: discovery
+          configMap:
+            name: oidc-discovery
+            items:
+              - key: openid-configuration
+                path: .well-known/openid-configuration
+              - key: jwks
+                path: openid/v1/jwks
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oidc-discovery
+spec:
+  selector:
+    app: oidc-discovery
+  ports:
+    - port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: oidc-discovery
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [oidc.otterworks.app]
+      secretName: otterworks-wildcard-tls
+  rules:
+    - host: oidc.otterworks.app
+      http:
+        paths:
+          - path: /.well-known/openid-configuration
+            pathType: Exact
+            backend:
+              service:
+                name: oidc-discovery
+                port:
+                  number: 8080
+          - path: /openid/v1/jwks
+            pathType: Exact
+            backend:
+              service:
+                name: oidc-discovery
+                port:
+                  number: 8080

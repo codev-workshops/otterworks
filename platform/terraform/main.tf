@@ -55,6 +55,7 @@ module "vpc" {
 # --- EKS ---
 
 module "eks" {
+  count  = var.enable_legacy_eks ? 1 : 0
   source = "./modules/eks"
 
   project         = "otterworks"
@@ -73,6 +74,11 @@ module "eks" {
   node_desired_size   = var.node_desired_size
   node_min_size       = var.node_min_size
   node_max_size       = var.node_max_size
+}
+
+moved {
+  from = module.eks
+  to   = module.eks[0]
 }
 
 # --- ECR ---

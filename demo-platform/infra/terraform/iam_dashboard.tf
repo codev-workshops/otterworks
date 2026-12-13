@@ -36,6 +36,29 @@ locals {
 }
 
 data "aws_iam_policy_document" "dashboard" {
+  dynamic "statement" {
+    for_each = var.k3s_oidc_issuer == null ? [] : [1]
+    content {
+      sid       = "ParkK3sDemoNode"
+      actions   = ["ec2:StopInstances"]
+      resources = ["arn:aws:ec2:${var.aws_region}:${local.account_id}:instance/*"]
+      condition {
+        test     = "StringEquals"
+        variable = "ec2:ResourceTag/Name"
+        values   = ["otterworks-dev-k3s"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "ec2:ResourceTag/Project"
+        values   = ["otterworks"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "ec2:ResourceTag/Layer"
+        values   = ["k3s"]
+      }
+    }
+  }
   # Full control of the control table (+ any indexes).
   statement {
     sid    = "ControlTable"
@@ -87,12 +110,14 @@ data "aws_iam_policy_document" "dashboard" {
     resources = ["arn:aws:s3:::${var.shared_s3_bucket_prefix}*/*"]
   }
 
-  # Read cluster info to build a kubeconfig (k8s authz is via RBAC, see helm/).
-  statement {
-    sid       = "DescribeCluster"
-    effect    = "Allow"
-    actions   = ["eks:DescribeCluster"]
-    resources = [data.aws_eks_cluster.this.arn]
+  dynamic "statement" {
+    for_each = data.aws_eks_cluster.this
+    content {
+      sid       = "DescribeCluster"
+      effect    = "Allow"
+      actions   = ["eks:DescribeCluster"]
+      resources = [statement.value.arn]
+    }
   }
 
   # The infrastructure sweep (infra-sweep.sh) reclaims the AWS resources

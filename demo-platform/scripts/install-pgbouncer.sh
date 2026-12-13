@@ -32,7 +32,11 @@ done
 # takes no arguments at all. Read it once into a variable rather than piping the
 # fields separately: each read is an audit-logged retrieval of the master
 # credential.
-if [ -z "${DB_PASSWORD:-}" ] || [ -z "${RDS_HOST:-}" ]; then
+if [ "${KUBE_BACKEND:-k3s}" = k3s ]; then
+  RDS_HOST="${POSTGRES_HOST:-postgres.otterworks-platform.svc.cluster.local}"
+  RDS_PORT="${POSTGRES_PORT:-5432}"
+fi
+if [ "${KUBE_BACKEND:-k3s}" = eks ] && { [ -z "${DB_PASSWORD:-}" ] || [ -z "${RDS_HOST:-}" ]; }; then
   command -v aws >/dev/null 2>&1 || fail "aws CLI is required to read ${RDS_SECRET_ID}"
   log "reading ${RDS_SECRET_ID} from Secrets Manager..."
   secret="$(aws secretsmanager get-secret-value --region "${AWS_REGION}" \

@@ -1,0 +1,9 @@
+image: postgres:15
+existingSecret: otterworks-postgres
+storage:
+  path: /var/lib/otterworks/postgres
+  size: 80Gi
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi

@@ -1,12 +1,10 @@
 name: Demo reaper (legacy data migration)
 
-# Destroys expired legacy-data-migration demo namespaces across AWS, Azure and
-# the EKS cluster. Discovery is by tag demo=legacy-data-migration + expires
-# (CONTRACTS.md §3.3); each expired token runs scripts/demo-destroy.sh.
+# Disabled after the k3s cutover: this cross-cloud cleanup needs direct cluster
+# access. Run scripts/demo-reaper.sh from an authorized SSM-connected shell.
+# Scheduled tenant cleanup runs in the dashboard-managed reaper CronJob.
 
 on:
-  schedule:
-    - cron: "17 * * * *" # hourly
   workflow_dispatch:
     inputs:
       apply:
@@ -28,10 +26,10 @@ permissions:
 
 env:
   AWS_REGION: us-east-1
-  EKS_CLUSTER: otterworks-dev
 
 jobs:
   reap:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -49,9 +47,6 @@ jobs:
         with:
           terraform_version: "1.9.8"
           terraform_wrapper: false
-
-      - name: Kubeconfig
-        run: aws eks update-kubeconfig --name "$EKS_CLUSTER" --region "$AWS_REGION"
 
       - name: Reap expired demo namespaces
         env:

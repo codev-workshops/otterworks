@@ -1,4 +1,15 @@
-# Cost and scale: 100 concurrent tenants
+# Demo platform cost and scale
+
+The current platform runs k3s, PostgreSQL and host ingress on one
+`m6a.2xlarge` EC2 instance. Park it between demos with `scripts/node.sh stop`
+to stop compute billing. On-call monitoring and the ops dashboard are offline
+while parked. At 730 hours per month, estimated parked cost is **about
+$14/month** for 130 GiB of gp3 storage and one Elastic IP, before snapshots
+and unchanged shared services. See the [runbook](../../docs/MULTI-TENANT-RUNBOOK.md)
+for current operations.
+
+The rest of this document records the historical EKS/RDS design and its
+100-tenant capacity estimates, not the capacity of the current single node.
 
 How the demo platform is sized and what each design decision is worth. The
 starting point was a steady-state spend of roughly **$44/day (~$1,320/month)**

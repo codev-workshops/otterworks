@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+install -d -m 0755 /usr/local/libexec /etc/rancher/k3s /var/lib/otterworks
+install -d -m 0700 /etc/rancher/k3s/credential-providers
+
+cat >/usr/local/libexec/otterworks-data <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+device=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${data_volume}
+for attempt in {1..180}; do
+  [[ -b "$device" ]] && break
+  sleep 2
+done
+[[ -b "$device" ]]
+if ! blkid "$device" >/dev/null && [[ -z "$(wipefs --noheadings "$device")" ]]; then
+  mkfs.ext4 "$device"
+fi
+mountpoint -q /var/lib/otterworks || mount "$device" /var/lib/otterworks
+install -d -m 0700 /var/lib/otterworks/k3s
+install -d -m 0700 -o 999 -g 999 /var/lib/otterworks/postgres
+SCRIPT
+chmod 0755 /usr/local/libexec/otterworks-data
+
+cat >/etc/systemd/system/otterworks-data.service <<'UNIT'
+[Unit]
+Description=Mount the retained OtterWorks data volume
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/otterworks-data
+ExecStop=/usr/bin/umount /var/lib/otterworks
+RemainAfterExit=yes
+TimeoutStartSec=400
+UNIT
+
+cat >/etc/rancher/k3s/credential-providers/ecr <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+image="$(jq -er .image)"
+[[ "$image" == '${registry}/otterworks/'* || "$image" == '${registry}/otterworks-odl/'* ]]
+aws ecr get-login-password --region '${region}' |
+  jq -nR --arg registry '${registry}' '{apiVersion:"credentialprovider.kubelet.k8s.io/v1",kind:"CredentialProviderResponse",cacheKeyType:"Registry",cacheDuration:"11h",auth:{($registry):{username:"AWS",password:input}}}'
+SCRIPT
+chmod 0700 /etc/rancher/k3s/credential-providers/ecr
+
+cat >/etc/rancher/k3s/credential-provider.yaml <<'YAML'
+apiVersion: kubelet.config.k8s.io/v1
+kind: CredentialProviderConfig
+providers:
+  - name: ecr
+    matchImages:
+      - '${registry}/otterworks'
+      - '${registry}/otterworks-odl'
+    defaultCacheDuration: 11h
+    apiVersion: credentialprovider.kubelet.k8s.io/v1
+YAML
+
+cat >/etc/rancher/k3s/config.yaml <<'YAML'
+data-dir: /var/lib/otterworks/k3s
+secrets-encryption: true
+write-kubeconfig-mode: "0600"
+disable:
+  - traefik
+  - servicelb
+  - local-storage
+kube-apiserver-arg:
+  - service-account-issuer=${oidc_issuer}
+kubelet-arg:
+  - image-credential-provider-bin-dir=/etc/rancher/k3s/credential-providers
+  - image-credential-provider-config=/etc/rancher/k3s/credential-provider.yaml
+YAML
+
+cat >/usr/local/libexec/otterworks-install-k3s <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+command -v jq >/dev/null && command -v aws >/dev/null || dnf install -y jq awscli-2
+cd /usr/local/libexec
+base='https://github.com/k3s-io/k3s/releases/download/${replace(k3s_version, "+", "%2B")}'
+curl -fsSL --retry 5 -O "$base/sha256sum-amd64.txt"
+curl -fsSL --retry 5 -O "$base/k3s"
+awk '$2 == "k3s"' sha256sum-amd64.txt | sha256sum --check --strict
+install -m 0755 k3s /usr/local/bin/k3s
+rm -f k3s sha256sum-amd64.txt
+SCRIPT
+chmod 0755 /usr/local/libexec/otterworks-install-k3s
+
+cat >/etc/systemd/system/k3s.service <<'UNIT'
+[Unit]
+Description=OtterWorks K3s server
+Wants=network-online.target
+Requires=otterworks-data.service
+After=network-online.target otterworks-data.service
+
+[Service]
+ExecStartPre=/usr/bin/test -x /usr/local/bin/k3s
+ExecStart=/usr/local/bin/k3s server
+KillMode=process
+Delegate=yes
+Restart=always
+RestartSec=10
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+/usr/local/libexec/otterworks-install-k3s
+systemctl enable --now k3s

@@ -19,6 +19,10 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       serviceAccountName: {{ .Values.serviceAccount.name }}
+      {{- if eq .Values.kubeBackend "k3s" }}
+      volumes:
+        {{- include "demo-platform.awsIdentityVolume" . | nindent 8 }}
+      {{- end }}
       containers:
         - name: dashboard
           image: {{ .Values.dashboard.image | quote }}
@@ -27,6 +31,11 @@ spec:
             - name: http
               containerPort: {{ .Values.dashboard.containerPort }}
           env:
+            - name: KUBE_BACKEND
+              value: {{ .Values.kubeBackend | quote }}
+            {{- if eq .Values.kubeBackend "k3s" }}
+            {{- include "demo-platform.awsIdentityEnv" . | nindent 12 }}
+            {{- end }}
             - name: DASHBOARD_PASSCODE
               valueFrom:
                 secretKeyRef:
@@ -57,6 +66,12 @@ spec:
             - name: REPO_HTTPS_URL
               value: {{ .Values.repoHttpsUrl | quote }}
             {{- end }}
+          {{- if eq .Values.kubeBackend "k3s" }}
+          volumeMounts:
+            - name: aws-identity
+              mountPath: /var/run/secrets/otterworks-aws
+              readOnly: true
+          {{- end }}
           readinessProbe:
             httpGet:
               path: /api/health

@@ -1,5 +1,8 @@
 # OtterWorks Multi-Tenant / Ephemeral Demo Environments — Scoping & Plan
 
+This is the original EKS/RDS design. For current single-node k3s operations
+and the shared PostgreSQL StatefulSet, see [the runbook](MULTI-TENANT-RUNBOOK.md).
+
 **Goal.** Run many concurrent OtterWorks demos on the **same shared AWS/EKS infrastructure**
 without demos stepping on each other, so facilitators/attendees can:
 

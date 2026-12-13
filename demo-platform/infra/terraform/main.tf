@@ -43,12 +43,18 @@ provider "aws" {
 data "aws_caller_identity" "current" {}
 
 data "aws_eks_cluster" "this" {
-  name = var.cluster_name
+  count = var.k3s_oidc_issuer == null ? 1 : 0
+  name  = var.cluster_name
+}
+
+variable "k3s_oidc_issuer" {
+  type    = string
+  default = "https://oidc.otterworks.app"
 }
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
-  oidc_url   = replace(data.aws_eks_cluster.this.identity[0].oidc[0].issuer, "https://", "")
+  oidc_url   = trimprefix(coalesce(var.k3s_oidc_issuer, one(data.aws_eks_cluster.this[*].identity[0].oidc[0].issuer)), "https://")
   oidc_arn   = "arn:aws:iam::${local.account_id}:oidc-provider/${local.oidc_url}"
 
   # Service account the dashboard + runner Jobs run as.

@@ -13,6 +13,7 @@ metadata:
     app.kubernetes.io/component: reaper
 spec:
   schedule: {{ .Values.reaper.schedule | quote }}
+  suspend: {{ .Values.reaper.suspended }}
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
@@ -27,11 +28,20 @@ spec:
             app.kubernetes.io/component: reaper
         spec:
           serviceAccountName: {{ .Values.serviceAccount.name }}
+          {{- if eq .Values.kubeBackend "k3s" }}
+          volumes:
+            {{- include "demo-platform.awsIdentityVolume" . | nindent 12 }}
+          {{- end }}
           restartPolicy: Never
           containers:
             - name: reaper
               image: {{ .Values.runnerImage | quote }}
               env:
+                - name: KUBE_BACKEND
+                  value: {{ .Values.kubeBackend | quote }}
+                {{- if eq .Values.kubeBackend "k3s" }}
+                {{- include "demo-platform.awsIdentityEnv" . | nindent 16 }}
+                {{- end }}
                 - name: OP
                   value: reap
                 - name: CONTROL_TABLE
@@ -55,7 +65,6 @@ spec:
                 - name: DNS_ZONE_ID
                   value: {{ .Values.reaper.dnsZoneId | quote }}
                 {{- end }}
-                {{- if .Values.secret.dbPassword }}
                 # DB_PASSWORD lets the reaper drop per-tenant databases + list
                 # orphan DBs (from the demo-ops-dashboard Secret; never on argv).
                 - name: DB_PASSWORD
@@ -63,7 +72,13 @@ spec:
                     secretKeyRef:
                       name: {{ .Values.serviceAccount.name }}
                       key: DB_PASSWORD
-                {{- end }}
+                      optional: true
+              {{- if eq .Values.kubeBackend "k3s" }}
+              volumeMounts:
+                - name: aws-identity
+                  mountPath: /var/run/secrets/otterworks-aws
+                  readOnly: true
+              {{- end }}
               resources:
                 {{- toYaml .Values.reaper.resources | nindent 16 }}
 {{- end }}

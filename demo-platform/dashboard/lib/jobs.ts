@@ -28,6 +28,8 @@ const RUNNER_SECRET_ENV_KEYS = [
   "GITHUB_TOKEN",
 ] as const;
 
+const identityPath = "/var/run/secrets/otterworks-aws";
+
 function jobName(action: RunnerAction, id: string, epoch: number): string {
   // Contract: deploy-<id>-<epoch> / teardown-<id>-<epoch>; inject uses inject-bug.
   const prefix = action === "inject" ? "inject-bug" : action;
@@ -76,6 +78,16 @@ export function buildRunnerJob(input: RunnerJobInput, epoch: number): k8s.V1Job 
   const image = env.runnerImage;
   if (!image) throw new Error("RUNNER_IMAGE is not configured");
   const name = jobName(input.action, input.tenantId, epoch);
+  const vars = buildEnv(input);
+  const role = process.env.KUBE_BACKEND === "k3s" ? process.env.AWS_ROLE_ARN : undefined;
+  if (role) {
+    vars.push(
+      { name: "KUBE_BACKEND", value: "k3s" },
+      { name: "AWS_ROLE_ARN", value: role },
+      { name: "AWS_WEB_IDENTITY_TOKEN_FILE", value: `${identityPath}/token` },
+      { name: "AWS_STS_REGIONAL_ENDPOINTS", value: "regional" },
+    );
+  }
 
   return {
     apiVersion: "batch/v1",
@@ -102,13 +114,18 @@ export function buildRunnerJob(input: RunnerJobInput, epoch: number): k8s.V1Job 
         spec: {
           serviceAccountName: env.serviceAccount,
           restartPolicy: "Never",
+          ...(role ? { volumes: [{
+            name: "aws-identity",
+            projected: { sources: [{ serviceAccountToken: { audience: "sts.amazonaws.com", path: "token" } }] },
+          }] } : {}),
           containers: [
             {
               name: "runner",
               image,
               // No command override: the image ENTRYPOINT (entrypoint.sh) runs
               // and dispatches on the OP env var set in buildEnv().
-              env: buildEnv(input),
+              env: vars,
+              ...(role ? { volumeMounts: [{ name: "aws-identity", mountPath: identityPath, readOnly: true }] } : {}),
             },
           ],
         },

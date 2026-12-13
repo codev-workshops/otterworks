@@ -25,6 +25,12 @@ variable "db_password" {
   description = "Master password for the RDS PostgreSQL instance"
   type        = string
   sensitive   = true
+  default     = null
+}
+
+variable "k3s_oidc_issuer" {
+  type    = string
+  default = "https://oidc.otterworks.app"
 }
 
 variable "log_retention_days" {

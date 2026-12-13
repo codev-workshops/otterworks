@@ -355,6 +355,10 @@ ensure_db_password() {
 ensure_kubeconfig() {
   [ -n "${KUBERNETES_SERVICE_HOST:-}" ] && return 0
   [ "${DRY_RUN}" = "1" ] && return 0
+  if [ "${KUBE_BACKEND:-k3s}" = k3s ]; then
+    [ -n "${KUBECONFIG:-}" ] && kubectl get --raw /readyz >/dev/null
+    return
+  fi
   aws eks update-kubeconfig --name "${EKS_CLUSTER}" --region "${AWS_REGION}" --alias "${EKS_CLUSTER}" >/dev/null
 }
 

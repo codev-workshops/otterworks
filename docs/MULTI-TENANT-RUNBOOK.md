@@ -1,7 +1,7 @@
 # OtterWorks Multi-Tenant Demo — Operator Runbook
 
 Execution of `docs/MULTI-TENANT-DEMO-PLAN.md`. Stands up many **isolated,
-ephemeral** copies of the golden app on the **shared** `otterworks-dev` EKS
+ephemeral** copies of the golden app on the **shared** single-node k3s
 cluster, one per attendee/demo run (`ATTENDEE_ID` → namespace
 `otterworks-<ATTENDEE_ID>`).
 
@@ -13,9 +13,10 @@ cluster, one per attendee/demo run (`ATTENDEE_ID` → namespace
 
 | Script | Purpose |
 |---|---|
-| `scripts/tenant-platform-baseline.sh` | **Run once.** Installs the SHARED ingress-nginx (one NLB) and the namespace TTL reaper CronJob. |
+| `scripts/tenant-platform-baseline.sh` | Checks that the shared ingress class and PostgreSQL service exist. |
+| `scripts/node.sh start\|stop\|status` | Start, park or inspect the EC2 node. |
 | `scripts/deploy-tenant.sh <ID> [--tier A\|B] [--image-tag TAG] [--ttl 8h] [--host-suffix DOMAIN]` | Deploy/redeploy one tenant (applies `infrastructure/helm/tenant-values/<ID>/` overlays). |
-| `scripts/teardown-tenant.sh <ID> [--keep-db] [--keep-trust]` | Delete one tenant (namespace + per-tenant DB + IRSA trust). |
+| `scripts/teardown-tenant.sh <ID> [--keep-db]` | Delete one tenant (namespace + per-tenant DB). |
 | `scripts/inject-bug.sh <ID> <list\|reset\|scenario>` | Inject/clear a per-tenant bug (chaos flag / config / image). |
 | `scripts/tenant-scale.sh <ID> <up\|down>` | Scale a tenant's compute to zero (or back) between sessions. |
 | `scripts/bug-catalog.yaml` | The demo-scenario → variant registry. |
@@ -26,7 +27,9 @@ cluster, one per attendee/demo run (`ATTENDEE_ID` → namespace
 ```bash
 export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_DEFAULT_REGION=us-east-1
 # aws sts get-caller-identity  -> expect the workshop account (<AWS_ACCOUNT_ID>) and a Devin-PartnerWorkshops-Internal IAM identity
-export DB_PASSWORD='<shared RDS master password>'
+export DB_PASSWORD='<shared PostgreSQL password>'
+# Use the k3s kubeconfig issued to you, with the API endpoint at 127.0.0.1:6443.
+export KUBECONFIG='<path to k3s kubeconfig>'
 # Stable across redeploys so issued JWTs / Rails sessions stay valid:
 export JWT_SECRET='<hex>' SECRET_KEY_BASE='<hex>'
 ```
@@ -36,9 +39,16 @@ re-export within each command or combine into one.
 
 ## First-time setup
 
-```bash
-./scripts/tenant-platform-baseline.sh          # shared ingress + reaper (once)
-```
+Run `scripts/node.sh start`, then keep `scripts/node.sh tunnel` running in a
+separate shell. Run `scripts/tenant-platform-baseline.sh` to verify shared
+services before deploying tenants. The EC2 and EBS lifecycle is in
+`platform/terraform/k3s`; ingress manifests are in `platform/k3s` and the
+PostgreSQL chart is in `infrastructure/helm/postgres`.
+
+The migrated ODL and ODL-before Db2 archive StatefulSets use a 5 GiB memory
+request and a 6 GiB limit per pod. Keep these namespace-specific settings
+when replacing either StatefulSet, and check node memory before enabling more
+archives.
 
 ## Spin up two tenants
 
@@ -57,7 +67,9 @@ curl -s localhost:8080/api/v1/...
 
 With wildcard DNS, pass `--host-suffix demo.example.com` → the tenant is served
 at `t-a01.demo.example.com` (web) and `api-t-a01.demo.example.com` (gateway)
-through the one shared ingress/NLB.
+through the shared host ingress. The node Terraform provides a wildcard for
+`demo.otterworks.app`, the dashboard's default suffix. For a different suffix,
+point its wildcard or tenant-specific records at the node's Elastic IP.
 
 ## Isolation model (what is shared vs. per-tenant)
 
@@ -66,9 +78,9 @@ through the one shared ingress/NLB.
 | Compute | namespace + `ResourceQuota` + `LimitRange` + `NetworkPolicy`, `replicas=1` |
 | Chaos flags / sessions / collab | **per-tenant in-cluster Redis** (`redis.<ns>`) — chaos keys are un-prefixed, so a shared Redis would leak bug injection across tenants; a dedicated Redis fully isolates it |
 | Search | **per-tenant in-cluster MeiliSearch** |
-| Relational data | **per-tenant RDS database** `otterworks_<ID>` on the shared instance (auth-service Flyway + document-service `create_all` self-provision the schema on boot) |
+| Relational data | **per-tenant PostgreSQL database** `otterworks_<ID>` on the shared EBS-backed StatefulSet (auth-service Flyway + document-service `create_all` self-provision the schema on boot) |
 | Object storage | shared `otterworks-files-dev` bucket (objects keyed by UUID); listing is driven by the per-tenant DB / DynamoDB, so no cross-tenant listing |
-| DynamoDB / S3 access | shared per-service **IRSA roles**; `deploy-tenant.sh` extends each role's trust policy to the tenant namespace's service accounts (dev-reuse model; the Terraform `modules/irsa` change makes this the reproducible default) |
+| DynamoDB / S3 access | shared per-service AWS roles assumed via k3s projected service-account tokens and OIDC trust |
 
 **Tier A (default, implemented):** shared physical stores, isolated logically as
 above. Blast radius: the shared S3 bucket and DynamoDB dev tables are physically
@@ -79,7 +91,7 @@ UUID keys). Redis, MeiliSearch and the relational DB are fully per-tenant.
 scoped IRSA. **Not enabled by default** because the shared file-service IAM
 policy is pinned to the `*-dev` table ARNs; enabling Tier B requires broadening
 that policy resource to `otterworks-*` (or minting per-tenant roles) — see
-"Known limitations". The per-tenant RDS database already gives Tier-B-grade
+"Known limitations". The per-tenant PostgreSQL database already gives Tier-B-grade
 isolation for all Postgres-backed services today.
 
 ## Bug injection (per tenant, never touches others)
@@ -96,10 +108,12 @@ mid-demo is the same lever scoped to the one namespace (seconds).
 
 ## Cost controls
 
-- One shared EKS cluster + node group; `replicas=1` per tenant; `ResourceQuota`
+- One shared EC2 k3s node; `replicas=1` per active tenant; `ResourceQuota`
   caps each tenant (4 CPU / 8Gi requests, 40 pods).
-- One shared ingress/NLB for all tenants (no per-tenant ELB).
-- **Scale-to-zero** idle tenants: `./scripts/tenant-scale.sh <ID> down`.
+- One shared host ingress for all tenants (no AWS load balancer).
+- Park the node between demos with `./scripts/node.sh stop`; on-call monitoring
+  and the dashboard stop too. When configured, the reaper can also park it
+  after no requests reach the shared ingress during the idle window.
 - **TTL reaper** CronJob (every 15m) deletes tenant namespaces whose
   `demo/expires-at-epoch` annotation is in the past (integer compare only, so the
   reaper image needs nothing more than `date +%s`).
@@ -108,10 +122,10 @@ mid-demo is the same lever scoped to the one namespace (seconds).
 ## Teardown
 
 ```bash
-./scripts/teardown-tenant.sh a01     # drops ns + per-tenant DB + IRSA trust subs
+./scripts/teardown-tenant.sh a01     # drops ns + per-tenant DB
 ```
 
-## Verified live (2026-07-13, cluster `otterworks-dev`)
+## Historical EKS verification (2026-07-13, cluster `otterworks-dev`)
 
 Stood up `a01` + `a02` concurrently on the shared cluster and confirmed:
 
@@ -148,8 +162,8 @@ branch applies to every deploy of that tenant and to no other.
 
 The branch `demo-incident` owns tenant id `incident` (`branch_tenant_id` strips
 `demo-`): namespace `otterworks-incident`, hosts `t-incident.demo.otterworks.app` /
-`api-t-incident.demo.otterworks.app` (the branch-tenant suffix external-dns
-manages; only the perpetual `main` tenant answers at `otterworks.app`), image
+`api-t-incident.demo.otterworks.app` (the default branch-tenant suffix;
+the perpetual `main` tenant uses explicit records at `otterworks.app`), image
 tag `tenant-incident`, 72 h TTL. Its
 overlay `infrastructure/helm/tenant-values/incident/document-service.yaml`
 turns on the document-service chart's opt-in observability:
@@ -176,12 +190,12 @@ fails. The runner needs two things from the platform release
 ClusterRole, and `repoHttpsUrl` + `secret.githubToken` so it can fetch the
 branch (the runner image ships the tree without `.git`; the entrypoint
 initializes a repository and fetches the branch shallowly). Keep the fallback on
-the same host suffix as CD, otherwise external-dns drops the tenant's records:
+the same host suffix as CD so the ingress matches the tenant's published URLs:
 
 ```bash
 git push origin <before-sha>:demo-incident
 # fallback, from a checkout of demo-incident:
-export AWS_DEFAULT_REGION=us-east-1 DB_PASSWORD='<shared RDS master password>'
+export AWS_DEFAULT_REGION=us-east-1 DB_PASSWORD='<shared PostgreSQL password>'
 export JWT_SECRET="$(openssl rand -hex 32)" SECRET_KEY_BASE="$(openssl rand -hex 64)"
 scripts/deploy-tenant.sh incident --profile core --host-suffix demo.otterworks.app --ttl 72h --branch demo-incident
 ```

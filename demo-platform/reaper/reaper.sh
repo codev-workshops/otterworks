@@ -71,9 +71,7 @@ require_bins aws kubectl jq
 # In-cluster (reaper CronJob) use the pod ServiceAccount + RBAC; only build a
 # kubeconfig when running standalone (auth'ing as the IRSA role would need an
 # aws-auth mapping the cluster doesn't have).
-if [ -z "${KUBERNETES_SERVICE_HOST:-}" ]; then
-  aws eks update-kubeconfig --name "${EKS_CLUSTER}" --region "${AWS_REGION}" >/dev/null 2>&1 || true
-fi
+tenant_kubeconfig || exit 1
 
 # ------------------------------------------------------------------------------
 # Per-resource GC helpers (all idempotent / best-effort)
@@ -425,9 +423,9 @@ main() {
 
   # Suspend before sweeping: a tenant that is merely idle should be scaled to
   # zero, not deleted. Only TTL expiry deletes a tenant.
-  if [ "${idle}" = "true" ]; then
+  if [ "${idle}" = "true" ] && [ "${KUBE_BACKEND}" = eks ]; then
     suspend_idle_tenants
-  else
+  elif [ "${idle}" != "true" ]; then
     log "suspend_idle disabled; skipping idle scan."
   fi
 
@@ -461,6 +459,9 @@ main() {
     log "sweep_infra disabled; skipping infrastructure orphan sweep."
   fi
 
+  if [ "${idle}" = "true" ] && [ "${KUBE_BACKEND}" = k3s ]; then
+    park_idle_node || warn "could not evaluate or park the idle k3s node"
+  fi
   log "reaper v2 run complete."
 }
 

@@ -34,7 +34,7 @@ Guidance for AI agents (and humans) working in this repo.
 
 ## Tenant isolation (for crafting bespoke demo branches)
 
-Each demo runs as an **ephemeral tenant** on the shared EKS cluster (`otterworks-dev`).
+Each demo runs as an **ephemeral tenant** on the shared single-node k3s cluster.
 `scripts/deploy-tenant.sh <ATTENDEE_ID>` stamps the golden app into a dedicated namespace so
 many attendees run "their own OtterWorks" side by side without touching each other or `main`.
 Full operator detail lives in `docs/MULTI-TENANT-DEMO-PLAN.md` (design) and
@@ -49,7 +49,7 @@ Deploying tenant `<ID>` (namespace `otterworks-<ID>`) creates, **per tenant**:
   `replicas=1`, each with a per-tenant `ConfigMap`/`Secret`.
 - A dedicated in-cluster **Redis** and **MeiliSearch** (so chaos flags, sessions, collab
   state, and search indexes never leak across tenants).
-- A dedicated **PostgreSQL database** `otterworks_<ID>` on the shared RDS instance (all
+- A dedicated **PostgreSQL database** `otterworks_<ID>` on the shared PostgreSQL StatefulSet (all
   SQL-backed service data is isolated at the database level).
 - Guardrails: `ResourceQuota`, `LimitRange`, and a `NetworkPolicy` that denies cross-tenant
   pod-to-pod traffic; ingress rules on the shared controller; a TTL label + reaper for
@@ -57,29 +57,29 @@ Deploying tenant `<ID>` (namespace `otterworks-<ID>`) creates, **per tenant**:
 
 **Shared across all tenants (out of scope for per-tenant isolation):**
 
-- The EKS cluster + SPOT node group (shared compute), the ingress-nginx controller and its
-  single NLB (shared entry point), cert-manager, and monitoring — these are platform
-  concerns and must **not** be duplicated per tenant.
-- The RDS **instance** (isolated only logically, via the per-tenant database), and the
+- The EC2 instance runs the k3s control plane and workloads. Traefik binds the node's
+  ports 80/443; the Elastic IP, shared TLS, and monitoring serve all tenants.
+- The PostgreSQL StatefulSet (isolated logically via per-tenant databases), and the
   physical **S3 buckets** / **DynamoDB tables** (Tier-A logical prefixing/partitioning only —
-  see below). IAM/IRSA service roles are shared across `otterworks-*` via a wildcard trust.
+  see below). AWS service roles are shared across `otterworks-*` via scoped OIDC trust
+  for projected Kubernetes service-account tokens.
 - SNS/SQS eventing is **disabled** for tenants to avoid cross-tenant queue consumers.
 
 ### Isolation tiers
 
 - **Tier A (default)** — logical isolation using the app's existing config knobs: per-tenant
-  RDS database, Redis/MeiliSearch instances, and S3 key / DynamoDB owner prefixes on the
+  PostgreSQL database, Redis/MeiliSearch instances, and S3 key / DynamoDB owner prefixes on the
   shared buckets/tables. Cheap and instant; good enough for almost every demo.
-- **Tier B** — physical isolation (on-demand per-tenant RDS schema + DynamoDB tables +
-  scoped IRSA). Implement per `deploy-tenant.sh --tier B` where feasible; otherwise the
+- **Tier B** — stricter isolation (per-tenant PostgreSQL database and DynamoDB tables +
+  scoped workload IAM). Implement per `deploy-tenant.sh --tier B` where feasible; otherwise the
   limitation is documented in the plan doc.
 
 ### Ingress / URL model
 
-Frontends ride the **shared** ingress-nginx NLB (never one LoadBalancer per tenant). With a
+Frontends use **shared host ingress** on the node's Elastic IP (no AWS LoadBalancer). With a
 DNS zone, prefer host-based routing: `deploy-tenant.sh <ID> --host-suffix <domain>` →
 `t-<ID>.<domain>` (web) and `api-t-<ID>.<domain>` (api). Without wildcard DNS it falls back
-to path routing on the shared NLB (`/<ID>/` and `/<ID>/api/...`). Note the Next.js SPA emits
+to path routing on the shared ingress (`/<ID>/` and `/<ID>/api/...`). Note the Next.js SPA emits
 absolute `/_next/...` asset paths, so a sub-path only fully renders in a browser when that
 tenant is served at the ingress **root** (fine when it's the only tenant); multi-tenant
 browser use wants host-based routing.
@@ -114,21 +114,21 @@ the above changes `main`. Verify per the "Live verification" section of the runb
 - Tenants are TTL-labeled (`deploy-tenant.sh <ID> --ttl 72h`, the default). The platform reaper
   (`demo-platform/reaper/reaper.sh`, scheduled from the ops dashboard) does the **full**
   teardown of an expired tenant: namespace, the `otterworks_<ID>` database, its S3 prefix
-  and DynamoDB partitions, IRSA trust and DNS records. `scripts/teardown-tenant.sh <ID>`
+  and DynamoDB partitions, and tenant DNS records where configured. `scripts/teardown-tenant.sh <ID>`
   does the same thing on demand for a single tenant.
 - Long-lived demo branches (the `demo-<industry>` skins) are **pinned**: `demo-platform/scripts/tenant.sh pin <ID> true`.
-  A pinned tenant is never reaped but still idles to zero like any other, so it costs nothing
-  but its namespace and database between demos.
-- Idle cost control: tenants that take no ingress traffic for an hour are scaled to zero
-  automatically (`demo-platform/reaper/idle-suspend.sh`); the dashboard wakes them on
-  check-out. Manually: `scripts/tenant-scale.sh <ID> down|up`.
+  A pinned tenant is never reaped and can be kept at zero replicas when unused.
+- Between demos, park the instance with `scripts/node.sh stop`. When enabled, the
+  idle reaper stops the node after the configured period without ingress requests.
+  Wake with `scripts/node.sh start`; the dashboard and on-call monitoring are also offline
+  while parked. `scripts/tenant-scale.sh <ID> down|up` still controls individual replicas.
 - Deploy only what a lab needs: `deploy-tenant.sh <ID> --profile core` brings up the 5
   services a browser session exercises instead of all 13. See
   `demo-platform/docs/cost-and-scale.md` for the capacity and cost model.
 - Pushing to `workshop-<id>` or `demo-<id>` ships that branch to its tenant automatically
   (`.github/workflows/cd-tenant.yml`), creating the tenant with a 72h TTL if it does not
   exist. The one exception is `t-main.otterworks.app`, the perpetual tenant tracking `main`:
-  it is exempt from the reaper and idle-suspend and cannot be checked in or bug-injected.
+  it is exempt from TTL reaping and cannot be checked in or bug-injected.
   Never inject a scenario there — that is what a `workshop-<id>` tenant is for. The single
   sanctioned way to make t-main page is the incident first-responder flow's
   `incident/tenant.sh arm main`: it seeds a fixture under its own owner id and runs read
@@ -144,17 +144,15 @@ not by Terraform. Nothing outside the cluster knows it exists, so deleting the S
 the controller is down — or deleting the cluster at all — strands the load balancer, which
 then bills indefinitely. Four were stranded this way in June 2026.
 
-- The **only** permitted `LoadBalancer` Service is the shared ingress-nginx controller.
-  Everything else is `ClusterIP` behind that one ingress; `deploy-dev.sh` fails the deploy
-  if it finds otherwise.
-- Tear the cluster down with `scripts/teardown-cluster.sh`, which drains load balancers and
-  waits for AWS to release them **before** destroying the cluster.
+- On k3s, use `ClusterIP` Services behind shared host ingress; there is no AWS load balancer.
+- `scripts/teardown-cluster.sh` is for legacy EKS only. Drain its load balancers before
+  any reviewed targeted Terraform deletion; never destroy the shared VPC, state, or ECR.
 - `demo-platform/reaper/infra-sweep.sh` is the backstop: it deletes load balancers, target
   groups, EBS volumes and DNS records whose owning cluster or Service no longer exists. It
   only touches resources carrying an ownership tag, and defaults to `DRY_RUN=true`.
 
 ## Deploy
 
-- `scripts/deploy-dev.sh` wires all services' config/secrets from Terraform outputs and
-  deploys via Helm. `scripts/spinup-dev.sh` / `scripts/teardown-dev.sh` manage cluster
-  lifecycle for cost control. See `docs/SDLC-COVERAGE.md` §3 for the full CD picture.
+- `scripts/deploy-dev.sh` deploys the main tenant via Helm. `scripts/spinup-dev.sh` /
+  `scripts/teardown-dev.sh` start/stop the EC2 node. Use an explicit k3s kubeconfig
+  through `scripts/node.sh tunnel`. See `docs/MULTI-TENANT-RUNBOOK.md`.

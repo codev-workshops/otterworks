@@ -218,9 +218,7 @@ main() {
   # kubectl/helm auth: in-cluster use the pod ServiceAccount + RBAC (auth'ing as
   # the IRSA IAM role would require an aws-auth mapping this cluster lacks); only
   # write a kubeconfig when running standalone.
-  if [ -z "${KUBERNETES_SERVICE_HOST:-}" ]; then
-    aws eks update-kubeconfig --name "${EKS_CLUSTER}" --region "${AWS_REGION}" >/dev/null 2>&1 || true
-  fi
+  tenant_kubeconfig
 
   case "${OP}" in
     deploy)   run_deploy ;;

@@ -17,11 +17,6 @@ output "s3_audit_archive_bucket" {
 
 # --- Database ---
 
-output "rds_endpoint" {
-  description = "RDS PostgreSQL endpoint"
-  value       = module.database.rds_endpoint
-}
-
 output "dynamodb_file_metadata_table" {
   description = "DynamoDB table name for file metadata"
   value       = module.database.file_metadata_table_name

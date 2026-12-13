@@ -47,3 +47,21 @@ otterworks-demo-ops-dashboard-{{ .Values.environment }}
 {{- define "demo-platform.roleArn" -}}
 arn:aws:iam::{{ include "demo-platform.awsAccountId" . }}:role/{{ include "demo-platform.roleName" . }}
 {{- end -}}
+
+{{- define "demo-platform.awsIdentityEnv" -}}
+- name: AWS_ROLE_ARN
+  value: {{ include "demo-platform.roleArn" . | quote }}
+- name: AWS_WEB_IDENTITY_TOKEN_FILE
+  value: /var/run/secrets/otterworks-aws/token
+- name: AWS_STS_REGIONAL_ENDPOINTS
+  value: regional
+{{- end -}}
+
+{{- define "demo-platform.awsIdentityVolume" -}}
+- name: aws-identity
+  projected:
+    sources:
+      - serviceAccountToken:
+          audience: sts.amazonaws.com
+          path: token
+{{- end -}}

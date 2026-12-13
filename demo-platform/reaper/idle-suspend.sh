@@ -84,6 +84,33 @@ ingress_request_counts() {
     || true
 }
 
+park_idle_node() {
+  local sample current stored since now
+  sample="$(curl -fsS --max-time 10 "${K3S_INGRESS_METRICS_URL:-http://traefik-metrics.ingress-nginx.svc:9100/metrics}")" || return 1
+  current="$(awk '
+    /^process_start_time_seconds / { start = $2 }
+    /^traefik_entrypoint_requests_total\{/ && /entrypoint="web(secure)?"/ { requests += $2; found = 1 }
+    END { if (start == "" || !found) exit 1; printf "%s:%.0f\n", start, requests }
+  ' <<< "$sample")" || return 1
+  stored="$(ctl_get "CONFIG#node-idle" "CONFIG")"
+  now="$(date -u +%s)"
+  since="$(jq -r '.Item.idle_since.N // empty' <<< "$stored")" || return 1
+  if [ "$(jq -r '.Item.sample.S // empty' <<< "$stored")" != "$current" ] ||
+     [[ ! "$since" =~ ^[0-9]+$ ]] || [ "$since" -gt "$now" ]; then
+    local item
+    item="$(jq -nc --arg sample "$current" --arg now "$now" '{PK:{S:"CONFIG#node-idle"},SK:{S:"CONFIG"},sample:{S:$sample},idle_since:{N:$now}}')" || return 1
+    aws dynamodb put-item --table-name "${CONTROL_TABLE}" --region "${AWS_REGION}" --item "$item" >/dev/null
+    return
+  fi
+  [ "$((now - since))" -ge "${IDLE_AFTER_SECONDS}" ] || return 0
+  idle_log "parking the k3s node after ${IDLE_AFTER_SECONDS}s without ingress requests"
+  if [ "${K3S_IDLE_DRY_RUN:-false}" = true ]; then
+    "${REPO_ROOT}/scripts/node.sh" stop --dry-run
+  else
+    "${REPO_ROOT}/scripts/node.sh" stop --no-wait
+  fi
+}
+
 # Persist the observed counter and the time it was first seen at this value.
 # Key attributes are PK/SK, matching control-common.sh -- DynamoDB rejects an
 # update whose key names differ from the table schema.

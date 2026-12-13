@@ -1,6 +1,6 @@
 # Platform standards
 
-The platform team owns this folder and its rules: an application is ready for the shared cluster when its pull request passes the pipeline template in `.github/workflows/platform-app-pipeline.yml` against a commit of this folder, and nothing reaches the cluster any other way.
+Platform Engineering owns this folder and its rules. Applications adopting this standard verify against a commit of it with the [reusable pipeline](../../.github/workflows/platform-app-pipeline.yml). Existing golden-app services still ship through the separate tenant delivery workflow; see the [ownership and onboarding guide](../README.md).
 
 ## Application requirements
 
@@ -29,7 +29,7 @@ conftest checks the Dockerfile and the rendered chart in the pipeline (`policy/c
 
 ## Pipeline stages
 
-Unit tests, container build, Trivy image and secret scan, Syft SBOM, the policy gate, then a kind cluster on the runner with Kyverno enforcing, a Helm install and the smoke paths. The run uploads the scan, the SBOM, the policy output and the pod logs and events as one artifact, and posts a results table on the pull request. With `eks_deploy: true` and the repository variable `BANK_W1_EKS` set, the image goes to ECR and the chart to an ephemeral namespace on `otterworks-dev`, deployed by the pipeline's OIDC role.
+Unit tests, container build, Trivy image and secret scan, Syft SBOM, the policy gate, then a kind cluster on the runner with Kyverno enforcing, a Helm install and the smoke paths. The run uploads the scan, the SBOM, the policy output and the pod logs and events as one artifact, and posts a results table on the pull request. The direct Kubernetes deployment stage is disabled; `eks_deploy` is accepted for compatibility but ignored. Tenant CD uses the ops dashboard API via `cd-tenant.yml`.
 
 ## Changing the standard
 

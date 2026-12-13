@@ -41,9 +41,7 @@ T_DB_NAME="$(tenant_db_name "${ATTENDEE_ID}")"
 
 # In-cluster (runner Job) use the pod ServiceAccount + RBAC; only build a
 # kubeconfig when running standalone (see deploy-tenant.sh for the rationale).
-if [ -z "${KUBERNETES_SERVICE_HOST:-}" ]; then
-  aws eks update-kubeconfig --name "${EKS_CLUSTER}" --region "${AWS_REGION}" --alias "${EKS_CLUSTER}" >/dev/null 2>&1 || true
-fi
+tenant_kubeconfig
 
 # --- Step 1: delete the namespace (everything in it) FIRST ---
 # This stops every application pod so nothing is still holding a connection to
@@ -114,7 +112,7 @@ remove_irsa_trust() {
     fi
   done
 }
-if [ "${KEEP_TRUST}" = false ]; then
+if [ "${KEEP_TRUST}" = false ] && [ "${KUBE_BACKEND}" = eks ]; then
   log "Cleaning tenant service-account subs from shared IRSA role trust policies..."
   remove_irsa_trust
 fi

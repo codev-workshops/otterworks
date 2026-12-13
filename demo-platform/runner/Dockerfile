@@ -10,12 +10,13 @@
 #   docker build -f demo-platform/runner/Dockerfile \
 #     -t <registry>/otterworks/demo-runner:<tag> .
 # ------------------------------------------------------------------------------
-FROM alpine:3.20
+ARG BASE_IMAGE=alpine:3.20
+FROM ${BASE_IMAGE}
 
 # Pinned tool versions (arch-aware). aws-cli v2 + jq + git + psql come from apk;
 # kubectl/helm/terraform are installed from upstream release binaries so the
 # versions are explicit and reproducible regardless of apk channel churn.
-ARG KUBECTL_VERSION=1.30.4
+ARG KUBECTL_VERSION=1.35.9
 ARG HELM_VERSION=3.15.4
 ARG TERRAFORM_VERSION=1.9.5
 ARG TARGETARCH=amd64
@@ -33,6 +34,7 @@ RUN apk add --no-cache \
       openssl \
       coreutils \
       aws-cli \
+      py3-yaml \
       postgresql-client \
   && aws --version
 

@@ -21,6 +21,12 @@ variable "cluster_name" {
   default     = "otterworks-dev"
 }
 
+variable "enable_legacy_eks" {
+  description = "Only for the legacy EKS recovery path; k3s has its own state"
+  type        = bool
+  default     = false
+}
+
 variable "cluster_version" {
   description = "Kubernetes version"
   type        = string

@@ -1,0 +1,35 @@
+deployment:
+  replicas: 1
+updateStrategy:
+  type: Recreate
+ingressClass:
+  enabled: false
+providers:
+  kubernetesIngress:
+    enabled: false
+  kubernetesCRD:
+    enabled: true
+  kubernetesIngressNGINX:
+    enabled: true
+ports:
+  web:
+    hostPort: 80
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+  websecure:
+    hostPort: 443
+service:
+  spec:
+    type: ClusterIP
+metrics:
+  prometheus:
+    entryPoint: metrics
+    service:
+      enabled: true
+tlsStore:
+  default:
+    defaultCertificate:
+      secretName: otterworks-wildcard-tls

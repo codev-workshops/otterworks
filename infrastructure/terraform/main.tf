@@ -1,7 +1,6 @@
 # ------------------------------------------------------------------------------
 # OtterWorks Infrastructure - Application-Specific AWS Resources
-# Platform (VPC, EKS, ECR) is provisioned by /platform/terraform
-# This layer provisions app-level resources: RDS, DynamoDB, S3, SQS, etc.
+# The VPC and ECR are provisioned by /platform/terraform.
 # ------------------------------------------------------------------------------
 
 terraform {
@@ -11,14 +10,6 @@ terraform {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 5.40"
-    }
-    kubernetes = {
-      source  = "hashicorp/kubernetes"
-      version = "~> 2.27"
-    }
-    helm = {
-      source  = "hashicorp/helm"
-      version = "~> 2.12"
     }
   }
 
@@ -58,33 +49,13 @@ data "terraform_remote_state" "platform" {
 }
 
 locals {
-  cluster_name      = data.terraform_remote_state.platform.outputs.cluster_name
-  cluster_endpoint  = data.terraform_remote_state.platform.outputs.cluster_endpoint
-  cluster_ca        = data.terraform_remote_state.platform.outputs.cluster_certificate_authority
+  cluster_name      = "otterworks-dev"
   vpc_id            = data.terraform_remote_state.platform.outputs.vpc_id
   vpc_cidr          = data.terraform_remote_state.platform.outputs.vpc_cidr_block
   private_subnets   = data.terraform_remote_state.platform.outputs.private_subnet_ids
   public_subnets    = data.terraform_remote_state.platform.outputs.public_subnet_ids
-  oidc_provider_arn = data.terraform_remote_state.platform.outputs.oidc_provider_arn
-  oidc_provider_url = data.terraform_remote_state.platform.outputs.oidc_provider_url
-}
-
-data "aws_eks_cluster_auth" "platform" {
-  name = local.cluster_name
-}
-
-provider "kubernetes" {
-  host                   = local.cluster_endpoint
-  cluster_ca_certificate = base64decode(local.cluster_ca)
-  token                  = data.aws_eks_cluster_auth.platform.token
-}
-
-provider "helm" {
-  kubernetes {
-    host                   = local.cluster_endpoint
-    cluster_ca_certificate = base64decode(local.cluster_ca)
-    token                  = data.aws_eks_cluster_auth.platform.token
-  }
+  oidc_provider_arn = var.k3s_oidc_issuer == null ? data.terraform_remote_state.platform.outputs.oidc_provider_arn : "arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/${trimprefix(var.k3s_oidc_issuer, "https://")}"
+  oidc_provider_url = var.k3s_oidc_issuer == null ? data.terraform_remote_state.platform.outputs.oidc_provider_url : var.k3s_oidc_issuer
 }
 
 # --- Modules ---
@@ -100,13 +71,6 @@ module "database" {
   source      = "./modules/database"
   environment = var.environment
   project     = "otterworks"
-  db_password = var.db_password
-
-  db_instance_class = "db.t3.small"
-
-  vpc_id     = local.vpc_id
-  vpc_cidr   = local.vpc_cidr
-  subnet_ids = local.private_subnets
 }
 
 module "messaging" {
