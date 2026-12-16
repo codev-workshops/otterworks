@@ -86,3 +86,112 @@ async def test_unfiltered_list_is_unchanged(client: AsyncClient, owner_id: uuid.
 
     assert resp.status_code == 200
     assert resp.json()["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_title_sql_injection_is_treated_as_a_literal(
+    client: AsyncClient, owner_id: uuid.UUID
+):
+    other_owner = uuid.uuid4()
+    await _create(client, owner_id, "Quarterly Report")
+    other_document = await _create(client, other_owner, "Private Notes")
+
+    resp = await client.get(
+        "/api/v1/documents/",
+        params={"title": "x' OR '1'='1"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["items"] == []
+    assert all(item["owner_id"] != other_document["owner_id"] for item in resp.json()["items"])
+
+
+@pytest.mark.asyncio
+async def test_content_type_sql_injection_stays_owner_scoped(
+    client: AsyncClient, owner_id: uuid.UUID
+):
+    other_owner = uuid.uuid4()
+    await _create(client, owner_id, "Owned document", content_type="text/markdown")
+    await _create(client, other_owner, "Other document", content_type="text/markdown")
+
+    resp = await client.get(
+        "/api/v1/documents/",
+        params={
+            "owner_id": str(owner_id),
+            "content_type": "text/markdown' OR '1'='1",
+        },
+    )
+
+    assert resp.status_code == 200
+    assert all(item["owner_id"] == str(owner_id) for item in resp.json()["items"])
+
+
+@pytest.mark.asyncio
+async def test_filter_rejects_unsupported_sort_column(client: AsyncClient):
+    resp = await client.get("/api/v1/documents/", params={"sort": "(select 1)"})
+
+    assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_filter_rejects_unsupported_direction(client: AsyncClient):
+    resp = await client.get("/api/v1/documents/", params={"direction": "sideways"})
+
+    assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_filter_accepts_uppercase_sort_direction(
+    client: AsyncClient, owner_id: uuid.UUID
+):
+    await _create(client, owner_id, "Beta plan")
+    await _create(client, owner_id, "Alpha plan")
+
+    resp = await client.get(
+        "/api/v1/documents/",
+        params={"sort": "title", "direction": "ASC"},
+    )
+
+    assert resp.status_code == 200
+    assert [item["title"] for item in resp.json()["items"]] == ["Alpha plan", "Beta plan"]
+
+
+@pytest.mark.asyncio
+async def test_title_filter_escapes_like_wildcards(
+    client: AsyncClient, owner_id: uuid.UUID
+):
+    await _create(client, owner_id, "100% complete")
+    await _create(client, owner_id, "1000 items")
+    await _create(client, owner_id, "abc")
+
+    percent_resp = await client.get(
+        "/api/v1/documents/",
+        params={"title": "100%"},
+    )
+    underscore_resp = await client.get(
+        "/api/v1/documents/",
+        params={"title": "a_c"},
+    )
+
+    assert percent_resp.status_code == 200
+    assert [item["title"] for item in percent_resp.json()["items"]] == ["100% complete"]
+    assert underscore_resp.status_code == 200
+    assert underscore_resp.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_invalid_title_filter_does_not_expose_database_errors(
+    client: AsyncClient, owner_id: uuid.UUID
+):
+    await _create(client, owner_id, "Quarterly Report")
+
+    resp = await client.get(
+        "/api/v1/documents/",
+        params={"owner_id": str(owner_id), "title": "report'"},
+    )
+
+    assert resp.status_code == 200
+    response_text = resp.text.upper()
+    assert "SYNTAX" not in response_text
+    assert "SELECT" not in response_text
+    assert "FROM DOCUMENTS" not in response_text
