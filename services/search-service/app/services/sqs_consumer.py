@@ -101,6 +101,7 @@ class SQSConsumer:
             action_map = {
                 "document_created": "index_document",
                 "document_updated": "index_document",
+                "document_edited": "index_document",
                 "document_deleted": "delete",
                 "file_created": "index_file",
                 "file_uploaded": "index_file",

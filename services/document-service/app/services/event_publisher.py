@@ -18,7 +18,8 @@ class _UUIDEncoder(json.JSONEncoder):
         if isinstance(o, UUID):
             return str(o)
         if isinstance(o, datetime):
-            return o.isoformat()
+            # Timestamps are stored as naive UTC; emit RFC 3339 with an offset.
+            return (o if o.tzinfo else o.replace(tzinfo=UTC)).isoformat()
         return super().default(o)
 
 

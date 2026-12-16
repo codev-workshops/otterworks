@@ -36,6 +36,56 @@
         "eventType": { "const": "file_deleted" },
         "fileId": { "type": "string", "format": "uuid" },
         "deletedBy": { "type": "string", "format": "uuid" },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "FileUpdatedEvent": {
+      "type": "object",
+      "required": ["eventType", "fileId", "fileName", "ownerId", "mimeType", "sizeBytes", "timestamp"],
+      "properties": {
+        "eventType": { "const": "file_updated" },
+        "fileId": { "type": "string", "format": "uuid" },
+        "fileName": { "type": "string" },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "folderId": { "type": "string", "format": "uuid" },
+        "mimeType": { "type": "string" },
+        "sizeBytes": { "type": "integer" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "FileTrashedEvent": {
+      "type": "object",
+      "required": ["eventType", "fileId", "ownerId", "timestamp"],
+      "properties": {
+        "eventType": { "const": "file_trashed" },
+        "fileId": { "type": "string", "format": "uuid" },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "FileRestoredEvent": {
+      "type": "object",
+      "required": ["eventType", "fileId", "fileName", "ownerId", "mimeType", "sizeBytes", "timestamp"],
+      "properties": {
+        "eventType": { "const": "file_restored" },
+        "fileId": { "type": "string", "format": "uuid" },
+        "fileName": { "type": "string" },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "folderId": { "type": "string", "format": "uuid" },
+        "mimeType": { "type": "string" },
+        "sizeBytes": { "type": "integer" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "FileMovedEvent": {
+      "type": "object",
+      "required": ["eventType", "fileId", "ownerId", "timestamp"],
+      "properties": {
+        "eventType": { "const": "file_moved" },
+        "fileId": { "type": "string", "format": "uuid" },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "folderId": { "type": "string", "format": "uuid", "description": "Destination folder; absent when moved to the root" },
         "timestamp": { "type": "string", "format": "date-time" }
       }
     }

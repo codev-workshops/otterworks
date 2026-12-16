@@ -167,7 +167,7 @@ class DocumentService:
         await self.db.refresh(document)
 
         await event_publisher.publish(
-            "document_updated",
+            "document_edited",
             _document_edit_payload(document, updated_by),
         )
         return document
@@ -210,7 +210,7 @@ class DocumentService:
 
         if changed:
             await event_publisher.publish(
-                "document_updated",
+                "document_edited",
                 _document_edit_payload(document, edited_by),
             )
         return document
@@ -276,7 +276,7 @@ class DocumentService:
         await self.db.refresh(document)
 
         await event_publisher.publish(
-            "document_updated",
+            "document_edited",
             {
                 **_document_edit_payload(document, edited_by),
                 "restoredFrom": version_id,

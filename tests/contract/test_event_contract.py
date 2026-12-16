@@ -46,7 +46,7 @@ PRODUCERS: dict[str, tuple[str, tuple[str, ...], re.Pattern[str]]] = {
     "notification-service": (
         "notification-events.json",
         ("notification-service/src/main/**/*.kt",),
-        re.compile(r'eventType\s*=\s*"([a-z_]+)"'),
+        re.compile(r'eventType\s*=\s*"(notification_[a-z_]+)"'),
     ),
     "collab-service": (
         "collaboration-events.json",

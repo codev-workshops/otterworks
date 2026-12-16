@@ -197,13 +197,13 @@ def test_golden_path_events_conform_to_schemas(gateway, capture_queue) -> None:
     _drain(sqs, queue_url, events)
 
     seen = {_event_type(e) for e in events}
-    assert expected <= seen, f"missing events on the bus: {sorted(expected - seen)}"
     violations = {
         f"{_event_type(event)}#{index}": errors
         for index, event in enumerate(events)
         if (errors := validation_errors(event))
     }
     assert not violations, json.dumps(violations, indent=2)
+    assert expected <= seen, f"missing events on the bus: {sorted(expected - seen)}"
 
 
 def _queue_depth(sqs: Any, queue_url: str) -> int:

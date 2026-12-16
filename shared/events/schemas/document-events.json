@@ -12,6 +12,13 @@
         "ownerId": { "type": "string", "format": "uuid" },
         "folderId": { "type": "string", "format": "uuid" },
         "contentType": { "type": "string", "default": "text/markdown" },
+        "content": { "type": "string" },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
         "timestamp": { "type": "string", "format": "date-time" }
       }
     },
@@ -24,6 +31,29 @@
         "editedBy": { "type": "string", "format": "uuid" },
         "versionNumber": { "type": "integer" },
         "wordCount": { "type": "integer" },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "contentType": { "type": "string" },
+        "folderId": { "type": "string", "format": "uuid" },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "restoredFrom": { "type": "string", "format": "uuid" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "DocumentDeletedEvent": {
+      "type": "object",
+      "required": ["eventType", "documentId", "deletedBy", "timestamp"],
+      "properties": {
+        "eventType": { "const": "document_deleted" },
+        "documentId": { "type": "string", "format": "uuid" },
+        "ownerId": { "type": "string", "format": "uuid" },
+        "deletedBy": { "type": "string", "format": "uuid" },
         "timestamp": { "type": "string", "format": "date-time" }
       }
     },
@@ -40,6 +70,7 @@
           "type": "array",
           "items": { "type": "string", "format": "uuid" }
         },
+        "ownerId": { "type": "string", "format": "uuid" },
         "timestamp": { "type": "string", "format": "date-time" }
       }
     }
