@@ -5,6 +5,14 @@ operation, and that the reaper CronJob runs with `OP=reap`. It carries the repo
 plus `bash / git / aws-cli v2 / kubectl / helm / terraform / jq / psql` and is
 thin glue over the existing scripts in `../../scripts`.
 
+The runner executes only the pinned tree in its image and never fetches or
+checks out a tenant branch. `TENANT_BRANCH` is validated and passed to
+`deploy-tenant.sh` only for `tenant-<id>` image-tag resolution and labels.
+Prebuilt branch-specific service images are how code variants reach a tenant.
+Branch-specific chart or overlay changes are not deployed by CD: land those
+changes on `main` and rebuild the runner image, or deploy them as an operator
+from a trusted checkout with `scripts/deploy-tenant.sh`.
+
 ## Build (from the repo root)
 
 The build context must be the repo root so `scripts/` + `demo-platform/` are

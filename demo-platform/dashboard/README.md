@@ -44,6 +44,12 @@ runs the repo's `scripts/deploy-tenant.sh` / `teardown-tenant.sh` / `inject-bug.
 `RUNNER_IMAGE`, carrying `CONTROL_TABLE` / `TENANT_ID` / `TENANT_BRANCH` etc. as env. Secrets
 are referenced via `secretKeyRef` (never placed on argv).
 
+The runner executes only the tree pinned in its image. `TENANT_BRANCH` selects
+prebuilt `tenant-<id>` images and labels; it is never checked out or executed.
+Branch-specific chart/overlay changes are not deployed by CD: land them on
+`main` and rebuild the runner image, or use `scripts/deploy-tenant.sh` from a
+trusted operator checkout.
+
 ## Docker
 
 Multi-stage `Dockerfile` (node:20-alpine, `output: 'standalone'`) builds a minimal runnable

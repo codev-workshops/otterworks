@@ -62,10 +62,6 @@ spec:
               value: {{ .Values.perpetualTenantIds | quote }}
             - name: PERPETUAL_HOST_SUFFIX
               value: {{ .Values.perpetualHostSuffix | quote }}
-            {{- if .Values.repoHttpsUrl }}
-            - name: REPO_HTTPS_URL
-              value: {{ .Values.repoHttpsUrl | quote }}
-            {{- end }}
           {{- if eq .Values.kubeBackend "k3s" }}
           volumeMounts:
             - name: aws-identity
