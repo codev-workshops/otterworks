@@ -2,6 +2,7 @@
 
 import html as html_mod
 import math
+import re
 from uuid import UUID
 
 import structlog
@@ -26,15 +27,38 @@ def _word_count(text: str) -> int:
     return len(text.split()) if text else 0
 
 
-def _document_index_payload(document: Document) -> dict[str, object]:
-    return {
-        "id": document.id,
+_MENTION = re.compile(
+    r"@([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
+)
+
+
+def _mentioned_user_ids(content: str, explicit: list[UUID], author_id: UUID) -> list[UUID]:
+    mentioned = [*explicit, *(UUID(m) for m in _MENTION.findall(content))]
+    return [uid for uid in dict.fromkeys(mentioned) if uid != author_id]
+
+
+def _document_event_payload(document: Document) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "documentId": document.id,
         "title": document.title,
         "content": document.content,
-        "owner_id": document.owner_id,
+        "contentType": document.content_type,
+        "ownerId": document.owner_id,
         "tags": [],
-        "created_at": document.created_at,
-        "updated_at": document.updated_at,
+        "createdAt": document.created_at,
+        "updatedAt": document.updated_at,
+    }
+    if document.folder_id:
+        payload["folderId"] = document.folder_id
+    return payload
+
+
+def _document_edit_payload(document: Document, edited_by: UUID | None) -> dict[str, object]:
+    return {
+        **_document_event_payload(document),
+        "editedBy": edited_by or document.owner_id,
+        "versionNumber": document.version,
+        "wordCount": document.word_count,
     }
 
 
@@ -70,7 +94,7 @@ class DocumentService:
 
         await event_publisher.publish(
             "document_created",
-            _document_index_payload(document),
+            _document_event_payload(document),
         )
         return document
 
@@ -144,11 +168,13 @@ class DocumentService:
 
         await event_publisher.publish(
             "document_updated",
-            _document_index_payload(document),
+            _document_edit_payload(document, updated_by),
         )
         return document
 
-    async def patch(self, document_id: UUID, data: DocumentPatch) -> Document | None:
+    async def patch(
+        self, document_id: UUID, data: DocumentPatch, edited_by: UUID | None = None
+    ) -> Document | None:
         document = await self.get(document_id)
         if not document:
             return None
@@ -175,7 +201,7 @@ class DocumentService:
                 version_number=document.version,
                 title=document.title,
                 content=document.content,
-                created_by=document.owner_id,
+                created_by=edited_by or document.owner_id,
             )
             self.db.add(version)
 
@@ -185,11 +211,11 @@ class DocumentService:
         if changed:
             await event_publisher.publish(
                 "document_updated",
-                _document_index_payload(document),
+                _document_edit_payload(document, edited_by),
             )
         return document
 
-    async def delete(self, document_id: UUID) -> bool:
+    async def delete(self, document_id: UUID, deleted_by: UUID | None = None) -> bool:
         document = await self.get(document_id)
         if not document:
             return False
@@ -197,7 +223,12 @@ class DocumentService:
         await self.db.commit()
 
         await event_publisher.publish(
-            "document_deleted", {"id": document_id, "type": "document"}
+            "document_deleted",
+            {
+                "documentId": document_id,
+                "ownerId": document.owner_id,
+                "deletedBy": deleted_by or document.owner_id,
+            },
         )
         return True
 
@@ -212,7 +243,7 @@ class DocumentService:
         return list(result.scalars().all())
 
     async def restore_version(
-        self, document_id: UUID, version_id: UUID
+        self, document_id: UUID, version_id: UUID, edited_by: UUID | None = None
     ) -> Document | None:
         document = await self.get(document_id)
         if not document:
@@ -238,7 +269,7 @@ class DocumentService:
             version_number=document.version,
             title=ver.title,
             content=ver.content,
-            created_by=document.owner_id,
+            created_by=edited_by or document.owner_id,
         )
         self.db.add(new_ver)
         await self.db.commit()
@@ -247,8 +278,8 @@ class DocumentService:
         await event_publisher.publish(
             "document_updated",
             {
-                **_document_index_payload(document),
-                "restored_from": version_id,
+                **_document_edit_payload(document, edited_by),
+                "restoredFrom": version_id,
             },
         )
         return document
@@ -316,9 +347,14 @@ class DocumentService:
         await event_publisher.publish(
             "comment_added",
             {
-                "comment_id": comment.id,
-                "document_id": document_id,
-                "author_id": data.author_id,
+                "commentId": comment.id,
+                "documentId": document_id,
+                "authorId": data.author_id,
+                "ownerId": document.owner_id,
+                "content": data.content,
+                "mentionedUserIds": _mentioned_user_ids(
+                    data.content, data.mentioned_user_ids, data.author_id
+                ),
             },
         )
         return comment

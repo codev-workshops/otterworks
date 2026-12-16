@@ -138,6 +138,7 @@ public class SnsConsumer : BackgroundService
                 Details = new Dictionary<string, string>
                 {
                     ["sharedWithUserId"] = fileEvent.SharedWithUserId ?? string.Empty,
+                    ["permission"] = fileEvent.Permission ?? string.Empty,
                 },
                 Timestamp = fileEvent.Timestamp ?? DateTime.UtcNow,
             };
@@ -210,6 +211,9 @@ public class SnsConsumer : BackgroundService
 
         [JsonPropertyName("sharedWithUserId")]
         public string? SharedWithUserId { get; set; }
+
+        [JsonPropertyName("permission")]
+        public string? Permission { get; set; }
 
         [JsonPropertyName("timestamp")]
         public DateTime? Timestamp { get; set; }

@@ -6,6 +6,7 @@ use aws_sdk_sns::types::MessageAttributeValue;
 
 use crate::config::SnsConfig;
 use crate::errors::ServiceError;
+use crate::models::SharePermission;
 
 /// Publisher for file-service domain events via SNS.
 #[derive(Clone)]
@@ -20,11 +21,16 @@ pub struct FileEvent {
     pub event_type: String,
     pub file_id: String,
     pub owner_id: String,
-    pub folder_id: Option<String>,
-    #[serde(rename = "sharedWithUserId")]
-    pub shared_with: Option<String>,
-    pub timestamp: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<String>,
+    #[serde(rename = "sharedWithUserId", skip_serializing_if = "Option::is_none")]
+    pub shared_with: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted_by: Option<String>,
+    pub timestamp: String,
+    #[serde(rename = "fileName", skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
@@ -109,8 +115,14 @@ impl EventPublisher {
         .await
     }
 
-    pub async fn file_deleted(&self, file_id: &Uuid, owner_id: &Uuid) -> Result<(), ServiceError> {
-        self.publish(&FileEvent::deleted(file_id, owner_id)).await
+    pub async fn file_deleted(
+        &self,
+        file_id: &Uuid,
+        owner_id: &Uuid,
+        deleted_by: &Uuid,
+    ) -> Result<(), ServiceError> {
+        self.publish(&FileEvent::deleted(file_id, owner_id, deleted_by))
+            .await
     }
 
     pub async fn file_shared(
@@ -118,9 +130,15 @@ impl EventPublisher {
         file_id: &Uuid,
         owner_id: &Uuid,
         shared_with: &Uuid,
+        permission: &SharePermission,
     ) -> Result<(), ServiceError> {
-        self.publish(&FileEvent::shared(file_id, owner_id, shared_with))
-            .await
+        self.publish(&FileEvent::shared(
+            file_id,
+            owner_id,
+            shared_with,
+            permission,
+        ))
+        .await
     }
 
     pub async fn file_trashed(&self, file_id: &Uuid, owner_id: &Uuid) -> Result<(), ServiceError> {
@@ -176,6 +194,8 @@ impl FileEvent {
             owner_id: owner_id.to_string(),
             folder_id: None,
             shared_with: None,
+            permission: None,
+            deleted_by: None,
             timestamp: Utc::now().to_rfc3339(),
             name: None,
             mime_type: None,
@@ -212,17 +232,24 @@ impl FileEvent {
         .with_metadata(folder_id, name, mime_type, size_bytes)
     }
 
-    pub fn deleted(file_id: &Uuid, owner_id: &Uuid) -> Self {
+    pub fn deleted(file_id: &Uuid, owner_id: &Uuid, deleted_by: &Uuid) -> Self {
         Self {
             event_type: "file_deleted".into(),
+            deleted_by: Some(deleted_by.to_string()),
             ..Self::base("", file_id, owner_id)
         }
     }
 
-    pub fn shared(file_id: &Uuid, owner_id: &Uuid, shared_with: &Uuid) -> Self {
+    pub fn shared(
+        file_id: &Uuid,
+        owner_id: &Uuid,
+        shared_with: &Uuid,
+        permission: &SharePermission,
+    ) -> Self {
         Self {
             event_type: "file_shared".into(),
             shared_with: Some(shared_with.to_string()),
+            permission: Some(permission.to_string()),
             ..Self::base("", file_id, owner_id)
         }
     }
@@ -285,6 +312,8 @@ mod tests {
             owner_id: Uuid::new_v4().to_string(),
             folder_id: None,
             shared_with: None,
+            permission: None,
+            deleted_by: None,
             timestamp: Utc::now().to_rfc3339(),
             name: Some("test.txt".to_string()),
             mime_type: Some("text/plain".to_string()),
@@ -306,6 +335,8 @@ mod tests {
             owner_id: Uuid::new_v4().to_string(),
             folder_id: Some(folder.to_string()),
             shared_with: None,
+            permission: None,
+            deleted_by: None,
             timestamp: Utc::now().to_rfc3339(),
             name: None,
             mime_type: None,
@@ -377,13 +408,17 @@ mod tests {
                 &Uuid::new_v4(),
                 &Uuid::new_v4(),
                 &Uuid::new_v4(),
+                &SharePermission::Editor,
             ));
             assert_eq!(event["permission"], "editor");
         }
 
         #[test]
         fn file_deleted_conforms_with_deleted_by() {
-            assert_conforms(&FileEvent::deleted(&Uuid::new_v4(), &Uuid::new_v4()));
+            let actor = Uuid::new_v4();
+            let event =
+                assert_conforms(&FileEvent::deleted(&Uuid::new_v4(), &Uuid::new_v4(), &actor));
+            assert_eq!(event["deletedBy"], actor.to_string());
         }
 
         #[test]

@@ -46,7 +46,8 @@ def _definitions() -> dict[str, dict[str, Any]]:
 def assert_conforms(event: dict[str, Any]) -> None:
     definition = _definitions().get(event.get("eventType"))
     assert definition is not None, f"eventType not defined in document-events.json: {event}"
-    errors = [e.message for e in Draft7Validator(definition, format_checker=FORMATS).iter_errors(event)]
+    validator = Draft7Validator(definition, format_checker=FORMATS)
+    errors = [e.message for e in validator.iter_errors(event)]
     assert not errors, f"{event['eventType']} violates schema: {errors}\n{event}"
 
 
