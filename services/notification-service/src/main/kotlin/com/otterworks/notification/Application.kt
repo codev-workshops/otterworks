@@ -2,10 +2,12 @@ package com.otterworks.notification
 
 import aws.sdk.kotlin.services.dynamodb.DynamoDbClient
 import aws.sdk.kotlin.services.ses.SesClient
+import aws.sdk.kotlin.services.sns.SnsClient
 import aws.sdk.kotlin.services.sqs.SqsClient
 import aws.smithy.kotlin.runtime.net.url.Url
 import com.otterworks.notification.config.AppConfig
 import com.otterworks.notification.consumer.SqsConsumer
+import com.otterworks.notification.events.NotificationEventPublisher
 import com.otterworks.notification.plugins.configureMonitoring
 import io.micrometer.core.instrument.MeterRegistry
 import com.otterworks.notification.repository.NotificationRepository
@@ -130,16 +132,25 @@ fun Application.configureDependencyInjection(
                     }
                 }
 
+                single<SnsClient> {
+                    SnsClient {
+                        region = config.awsRegion
+                        config.awsEndpointUrl?.let { endpointUrl = Url.parse(it) }
+                    }
+                }
+
                 singleOf(::WebSocketManager)
 
                 single { NotificationRepository(get<DynamoDbClient>(), get<AppConfig>()) }
                 single { EmailSender(get<SesClient>(), get<AppConfig>()) }
+                single { NotificationEventPublisher(get<SnsClient>(), get<AppConfig>()) }
                 single {
                     NotificationService(
                         repository = get<NotificationRepository>(),
                         emailSender = get<EmailSender>(),
                         webSocketManager = get<WebSocketManager>(),
                         meterRegistry = get<io.micrometer.core.instrument.MeterRegistry>(),
+                        eventPublisher = get<NotificationEventPublisher>(),
                     )
                 }
                 single { SqsConsumer(get<SqsClient>(), get<NotificationService>(), get<AppConfig>(), get<MeterRegistry>()) }

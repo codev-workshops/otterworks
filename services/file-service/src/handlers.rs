@@ -332,6 +332,7 @@ pub async fn list_trashed(
     }))
 }
 pub async fn delete_file(
+    req: HttpRequest,
     s3: web::Data<S3Client>,
     meta: web::Data<MetadataClient>,
     events: web::Data<EventPublisher>,
@@ -346,7 +347,10 @@ pub async fn delete_file(
     meta.delete_file(&file_id).await?;
     s3.delete_object(&file.s3_key).await?;
 
-    let _ = events.file_deleted(&file_id, &file.owner_id).await;
+    let deleted_by = resolve_owner_id(&req, None).unwrap_or(file.owner_id);
+    let _ = events
+        .file_deleted(&file_id, &file.owner_id, &deleted_by)
+        .await;
 
     tracing::info!(file_id = %file_id, "File deleted");
     Ok(HttpResponse::NoContent().finish())
@@ -532,7 +536,12 @@ pub async fn share_file(
     meta.put_share(&share).await?;
 
     let _ = events
-        .file_shared(&file_id, &file.owner_id, &body.shared_with)
+        .file_shared(
+            &file_id,
+            &file.owner_id,
+            &body.shared_with,
+            &body.permission,
+        )
         .await;
 
     tracing::info!(file_id = %file_id, shared_with = %body.shared_with, "File shared");

@@ -9,7 +9,7 @@
         "eventType": { "const": "notification_sent" },
         "notificationId": { "type": "string", "format": "uuid" },
         "userId": { "type": "string", "format": "uuid" },
-        "type": { "enum": ["mention", "share", "comment", "system"] },
+        "type": { "enum": ["file_shared", "comment_added", "document_edited", "user_mentioned"] },
         "channel": { "enum": ["email", "in_app", "push"] },
         "subject": { "type": "string" },
         "resourceId": { "type": "string", "format": "uuid" },

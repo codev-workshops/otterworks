@@ -90,33 +90,15 @@ class SQSConsumer:
 
     @staticmethod
     def _normalize_event(body: dict[str, Any]) -> dict[str, Any]:
-        """Normalize event payloads from different services into the indexer format.
+        """Normalize canonical events (shared/events/schemas/) into the indexer format.
 
-        Handles:
-        - snake_case events with nested payload (document-service format)
-        - camelCase flat events from file-service (eventType, fileId, etc.)
+        Bodies already in indexer format (``action`` + ``data``) pass through.
         """
-        # Format 1: snake_case with nested payload (document-service)
-        if "event_type" in body and "payload" in body:
-            action_map = {
-                "document_created": "index_document",
-                "document_updated": "index_document",
-                "document_deleted": "delete",
-                "file_created": "index_file",
-                "file_uploaded": "index_file",
-                "file_updated": "index_file",
-                "file_deleted": "delete",
-                "file_trashed": "delete",
-                "file_restored": "index_file",
-            }
-            return {
-                "action": action_map.get(body["event_type"], body["event_type"]),
-                "data": body["payload"],
-            }
-
-        # Format 2: camelCase flat event from file-service
         if "eventType" in body:
             event_type = body["eventType"]
+            if event_type.startswith("document_"):
+                return SQSConsumer._normalize_document_event(event_type, body)
+
             action_map = {
                 "file_uploaded": "index_file",
                 "file_created": "index_file",
@@ -129,7 +111,7 @@ class SQSConsumer:
             # (name, mimeType, sizeBytes) so they can't be indexed — skip them
             action = action_map.get(event_type)
             if not action:
-                return body
+                return {"action": "skip", "data": {"eventType": event_type}}
 
             if action == "delete":
                 return {
@@ -145,7 +127,7 @@ class SQSConsumer:
                 "action": action,
                 "data": {
                     "id": body.get("fileId", ""),
-                    "name": body.get("name", ""),
+                    "name": body.get("fileName", ""),
                     "mime_type": body.get("mimeType", ""),
                     "owner_id": body.get("ownerId", ""),
                     "folder_id": body.get("folderId", ""),
@@ -156,8 +138,27 @@ class SQSConsumer:
                 },
             }
 
-        # Format 3: already in indexer format (action + data)
         return body
+
+    @staticmethod
+    def _normalize_document_event(event_type: str, body: dict[str, Any]) -> dict[str, Any]:
+        document_id = body.get("documentId", "")
+        if event_type == "document_deleted":
+            return {"action": "delete", "data": {"type": "document", "id": document_id}}
+        if event_type not in ("document_created", "document_edited"):
+            return {"action": "skip", "data": {"eventType": event_type}}
+        return {
+            "action": "index_document",
+            "data": {
+                "id": document_id,
+                "title": body.get("title", ""),
+                "content": body.get("content", ""),
+                "owner_id": body.get("ownerId", ""),
+                "tags": body.get("tags", []),
+                "created_at": body.get("createdAt"),
+                "updated_at": body.get("updatedAt", body.get("timestamp")),
+            },
+        }
 
     def _process_message(self, sqs: Any, message: dict[str, Any]) -> None:
         """Process a single SQS message."""
@@ -170,6 +171,10 @@ class SQSConsumer:
                 body = json.loads(body["Message"])
 
             body = self._normalize_event(body)
+            if body.get("action") == "skip":
+                logger.debug("sqs_message_skipped", event_type=body["data"].get("eventType"))
+                sqs.delete_message(QueueUrl=self.queue_url, ReceiptHandle=receipt_handle)
+                return
 
             result = self.indexer.process_event(body)
             logger.info("sqs_message_processed", result=result)

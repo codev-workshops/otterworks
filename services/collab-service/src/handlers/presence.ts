@@ -1,6 +1,7 @@
 import type { Server as SocketIOServer } from 'socket.io';
 import type { Logger } from 'pino';
 import { AwarenessService, type UserAwareness } from '../services/awareness';
+import { userLeftEvent } from '../services/collab-events';
 
 export interface PresenceInfo {
   documentId: string;
@@ -61,10 +62,12 @@ export class PresenceHandler {
             reason: 'idle_timeout',
           });
           evictedSocket.leave(room);
-          evictedSocket.to(room).emit('user-left', {
-            socketId: entry.socketId,
-            userId: entry.userId,
-          });
+          evictedSocket
+            .to(room)
+            .emit(
+              'user-left',
+              userLeftEvent(entry.documentId, entry, entry.socketId, 'idle_timeout'),
+            );
         }
 
         this.logger.info(

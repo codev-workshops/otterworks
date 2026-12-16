@@ -349,7 +349,7 @@ async def update_document(
     if not existing:
         raise HTTPException(status_code=404, detail="Document not found")
     _ensure_owner(existing, user_id)
-    document = await service.update(document_id, body)
+    document = await service.update(document_id, body, updated_by=user_id)
     logger.info("document_updated", document_id=str(document_id))
     return document
 
@@ -369,7 +369,7 @@ async def patch_document(
     if not existing:
         raise HTTPException(status_code=404, detail="Document not found")
     _ensure_owner(existing, user_id)
-    document = await service.patch(document_id, body)
+    document = await service.patch(document_id, body, edited_by=user_id)
     logger.info("document_patched", document_id=str(document_id))
     return document
 
@@ -388,7 +388,7 @@ async def delete_document(
     if not existing:
         raise HTTPException(status_code=404, detail="Document not found")
     _ensure_owner(existing, user_id)
-    await service.delete(document_id)
+    await service.delete(document_id, deleted_by=user_id)
     logger.info("document_deleted", document_id=str(document_id))
 
 
@@ -426,7 +426,7 @@ async def restore_version(
     if not existing:
         raise HTTPException(status_code=404, detail="Document or version not found")
     _ensure_owner(existing, user_id)
-    document = await service.restore_version(document_id, version_id)
+    document = await service.restore_version(document_id, version_id, edited_by=user_id)
     if not document:
         raise HTTPException(
             status_code=404, detail="Document or version not found"

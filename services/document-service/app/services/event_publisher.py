@@ -18,7 +18,8 @@ class _UUIDEncoder(json.JSONEncoder):
         if isinstance(o, UUID):
             return str(o)
         if isinstance(o, datetime):
-            return o.isoformat()
+            # Timestamps are stored as naive UTC; emit RFC 3339 with an offset.
+            return (o if o.tzinfo else o.replace(tzinfo=UTC)).isoformat()
         return super().default(o)
 
 
@@ -44,9 +45,9 @@ class EventPublisher:
             return
 
         message = {
-            "event_type": event_type,
+            **payload,
+            "eventType": event_type,
             "timestamp": datetime.now(UTC).isoformat(),
-            "payload": payload,
         }
 
         try:
@@ -56,7 +57,7 @@ class EventPublisher:
                 TopicArn=settings.sns_topic_arn,
                 Message=json.dumps(message, cls=_UUIDEncoder),
                 MessageAttributes={
-                    "event_type": {"DataType": "String", "StringValue": event_type}
+                    "eventType": {"DataType": "String", "StringValue": event_type}
                 },
             )
             logger.info("sns_event_published", event_type=event_type)

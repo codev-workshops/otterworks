@@ -3,6 +3,12 @@ import type { Logger } from 'pino';
 import * as Y from 'yjs';
 import { DocumentStore } from '../services/document-store';
 import { AwarenessService, type CursorPosition } from '../services/awareness';
+import {
+  cursorMovedEvent,
+  selectionChangedEvent,
+  userJoinedEvent,
+  userLeftEvent,
+} from '../services/collab-events';
 import { extractUserFromSocket } from '../middleware/auth';
 import { MetricsCollector } from '../metrics';
 import { PresenceHandler } from './presence';
@@ -117,12 +123,17 @@ export class CollaborationManager {
       const oldDocId = awareness.getUserDocument(socket.id);
       if (oldDocId && oldDocId !== documentId) {
         const oldRoom = `doc:${oldDocId}`;
+        const previous = awareness.getAwareness(socket.id);
         socket.leave(oldRoom);
         awareness.removeUser(socket.id);
-        socket.to(oldRoom).emit('user-left', {
-          socketId: socket.id,
-          userId: user.userId,
-        });
+        if (previous) {
+          socket
+            .to(oldRoom)
+            .emit(
+              'user-left',
+              userLeftEvent(oldDocId, previous, socket.id, 'navigated_away'),
+            );
+        }
         presenceHandler.broadcastPresenceUpdate(io, oldDocId);
         if (awareness.getDocumentUserCount(oldDocId) === 0) {
           this.persistAndCleanupDocument(oldDocId);
@@ -166,12 +177,9 @@ export class CollaborationManager {
       metrics.documentSyncDuration.observe((Date.now() - syncStart) / 1000);
 
       // Notify others
-      socket.to(room).emit('user-joined', {
-        userId: user.userId,
-        displayName: user.displayName,
-        color: userAwareness.color,
-        socketId: socket.id,
-      });
+      socket
+        .to(room)
+        .emit('user-joined', userJoinedEvent(documentId, userAwareness, socket.id));
 
       // Send current presence to joining user
       presenceHandler.broadcastPresenceUpdate(io, documentId);
@@ -189,6 +197,7 @@ export class CollaborationManager {
   private handleLeaveDocument(socket: Socket, data: { documentId: string }): void {
     const { io, awareness, presenceHandler, metrics, logger } = this.deps;
 
+    const session = awareness.getAwareness(socket.id);
     const mapping = awareness.removeUser(socket.id);
     // Use the document the awareness service actually tracked, falling back to client-provided id
     const trackedDocId = mapping?.documentId ?? data.documentId;
@@ -196,8 +205,13 @@ export class CollaborationManager {
 
     socket.leave(room);
 
-    if (mapping) {
-      socket.to(room).emit('user-left', { socketId: socket.id, userId: mapping.userId });
+    if (mapping && session) {
+      socket
+        .to(room)
+        .emit(
+          'user-left',
+          userLeftEvent(trackedDocId, session, socket.id, 'navigated_away'),
+        );
       presenceHandler.broadcastPresenceUpdate(io, trackedDocId);
     }
     metrics.messagesTotal.inc({ type: 'leave-document' });
@@ -293,14 +307,42 @@ export class CollaborationManager {
 
     if (updatedAwareness) {
       const room = `doc:${data.documentId}`;
-      socket.to(room).emit('cursor-update', {
-        socketId: socket.id,
-        userId: updatedAwareness.userId,
-        displayName: updatedAwareness.displayName,
-        color: updatedAwareness.color,
-        cursor: data.cursor,
-        selection: data.selection,
-      });
+      const text =
+        this.documents.get(data.documentId)?.getText('content').toString() ?? '';
+      socket.to(room).emit(
+        'cursor-update',
+        data.cursor
+          ? cursorMovedEvent(
+              data.documentId,
+              updatedAwareness,
+              socket.id,
+              text,
+              data.cursor,
+              data.selection,
+            )
+          : {
+              socketId: socket.id,
+              userId: updatedAwareness.userId,
+              displayName: updatedAwareness.displayName,
+              color: updatedAwareness.color,
+              cursor: null,
+              selection: data.selection,
+            },
+      );
+      if (data.selection) {
+        socket
+          .to(room)
+          .emit(
+            'selection-changed',
+            selectionChangedEvent(
+              data.documentId,
+              updatedAwareness,
+              socket.id,
+              text,
+              data.selection,
+            ),
+          );
+      }
       metrics.presenceUpdatesTotal.inc();
     }
   }
@@ -450,13 +492,18 @@ export class CollaborationManager {
     metrics.activeConnections.dec();
     logger.info({ socketId: socket.id, reason }, 'client_disconnected');
 
+    const session = awareness.getAwareness(socket.id);
     const mapping = awareness.removeUser(socket.id);
     if (mapping) {
       const room = `doc:${mapping.documentId}`;
-      socket.to(room).emit('user-left', {
-        socketId: socket.id,
-        userId: mapping.userId,
-      });
+      if (session) {
+        socket
+          .to(room)
+          .emit(
+            'user-left',
+            userLeftEvent(mapping.documentId, session, socket.id, 'disconnected'),
+          );
+      }
       presenceHandler.broadcastPresenceUpdate(io, mapping.documentId);
 
       // Clean up empty documents

@@ -97,7 +97,10 @@ resource "aws_sns_topic_subscription" "search_indexing" {
   endpoint  = aws_sqs_queue.search_indexing.arn
 
   filter_policy = jsonencode({
-    eventType = ["document_created", "document_updated", "document_deleted", "file_uploaded", "file_deleted"]
+    eventType = [
+      "document_created", "document_edited", "document_updated", "document_deleted",
+      "file_uploaded", "file_updated", "file_deleted", "file_trashed", "file_restored",
+    ]
   })
 }
 

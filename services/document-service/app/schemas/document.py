@@ -87,6 +87,7 @@ class DocumentVersionResponse(BaseModel):
 class CommentCreate(BaseModel):
     author_id: UUID
     content: str = Field(..., min_length=1)
+    mentioned_user_ids: list[UUID] = Field(default_factory=list)
 
 
 class CommentResponse(BaseModel):

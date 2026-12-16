@@ -16,7 +16,7 @@ jobs:
   incident-chart-sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - run: scripts/sync-incident-chart-files.sh --check
 
   delivery-catalog:
@@ -46,6 +46,7 @@ jobs:
       report-service: ${{ steps.changes.outputs.report-service }}
       legacy-portal: ${{ steps.changes.outputs.legacy-portal }}
       api-tests: ${{ steps.changes.outputs.api-tests }}
+      event-contracts: ${{ steps.changes.outputs.event-contracts }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: dorny/paths-filter@d1c1ffe0248fe513906c8e24db8ea791d46f8590 # v3
@@ -58,20 +59,26 @@ jobs:
               - 'services/auth-service/**'
             file-service:
               - 'services/file-service/**'
+              - 'shared/events/**'
             document-service:
               - 'services/document-service/**'
+              - 'shared/events/**'
             collab-service:
               - 'services/collab-service/**'
+              - 'shared/events/**'
             notification-service:
               - 'services/notification-service/**'
+              - 'shared/events/**'
             search-service:
               - 'services/search-service/**'
+              - 'shared/events/**'
             analytics-service:
               - 'services/analytics-service/**'
             admin-service:
               - 'services/admin-service/**'
             audit-service:
               - 'services/audit-service/**'
+              - 'shared/events/**'
             web-app:
               - 'frontend/client-app/**'
             admin-dashboard:
@@ -87,6 +94,11 @@ jobs:
               - 'services/report-service/**'
             legacy-portal:
               - 'services/legacy-portal/**'
+            event-contracts:
+              - 'shared/events/**'
+              - 'tests/contract/**'
+              - 'services/*/src/**'
+              - 'services/document-service/app/**'
             api-tests:
               - 'tests/api/**'
               - 'tests/compliance/**'
@@ -105,7 +117,7 @@ jobs:
       run:
         working-directory: services/api-gateway
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.22'
@@ -122,7 +134,7 @@ jobs:
       run:
         working-directory: services/auth-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -141,7 +153,7 @@ jobs:
       run:
         working-directory: services/file-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -159,8 +171,8 @@ jobs:
       run:
         working-directory: services/document-service
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5
         with:
           python-version: '3.12'
       - run: pip install poetry==1.8.2
@@ -177,7 +189,7 @@ jobs:
       run:
         working-directory: services/collab-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -195,7 +207,7 @@ jobs:
       run:
         working-directory: services/notification-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -214,8 +226,8 @@ jobs:
       run:
         working-directory: services/search-service
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5
         with:
           python-version: '3.12'
       - run: pip install -r requirements-dev.txt
@@ -230,7 +242,7 @@ jobs:
       run:
         working-directory: services/analytics-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -273,7 +285,7 @@ jobs:
       DATABASE_PASSWORD: otterworks
       RAILS_ENV: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
@@ -291,7 +303,7 @@ jobs:
       run:
         working-directory: services/audit-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
@@ -308,7 +320,7 @@ jobs:
       run:
         working-directory: frontend/client-app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -345,7 +357,7 @@ jobs:
       run:
         working-directory: frontend/admin-dashboard
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -363,7 +375,7 @@ jobs:
       run:
         working-directory: services/report-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -399,7 +411,7 @@ jobs:
       run:
         working-directory: infrastructure/terraform
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.7.0
@@ -454,14 +466,28 @@ jobs:
       - run: terraform init -backend=false
       - run: terraform validate
 
+  # Event schema contracts (shared/events/schemas/) - static producer/schema checks
+  event-contracts:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.event-contracts == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r tests/contract/requirements.txt
+      - run: python -m pytest tests/contract/test_event_contract.py -q
+      - run: python -m pytest tests/contract/test_event_bus_contract.py --collect-only -q
+
   # Black-box API flow test validation
   api-flow-tests:
     needs: detect-changes
     if: needs.detect-changes.outputs.api-tests == 'true' || needs.detect-changes.outputs.api-gateway == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5
         with:
           python-version: '3.12'
       - run: python -m pip install -r tests/api/requirements.txt

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { Logger } from 'pino';
 
 export interface CursorPosition {
@@ -6,6 +7,7 @@ export interface CursorPosition {
 }
 
 export interface UserAwareness {
+  sessionId: string;
   userId: string;
   displayName: string;
   email: string;
@@ -75,6 +77,7 @@ export class AwarenessService {
     }
 
     const awareness: UserAwareness = {
+      sessionId: randomUUID(),
       userId,
       displayName,
       email,
@@ -107,6 +110,12 @@ export class AwarenessService {
     this.logger.debug({ documentId, socketId, userId }, 'awareness_user_added');
 
     return awareness;
+  }
+
+  getAwareness(socketId: string): UserAwareness | null {
+    const mapping = this.socketToDocument.get(socketId);
+    if (!mapping) return null;
+    return this.states.get(mapping.documentId)?.users.get(socketId) ?? null;
   }
 
   removeUser(socketId: string): { documentId: string; userId: string } | null {
@@ -205,8 +214,13 @@ export class AwarenessService {
 
   cleanupStaleUsers(
     maxIdleMs: number,
-  ): Array<{ socketId: string; documentId: string; userId: string }> {
-    const removed: Array<{ socketId: string; documentId: string; userId: string }> = [];
+  ): Array<{ socketId: string; documentId: string; userId: string; sessionId: string }> {
+    const removed: Array<{
+      socketId: string;
+      documentId: string;
+      userId: string;
+      sessionId: string;
+    }> = [];
     const now = Date.now();
 
     for (const [documentId, state] of this.states) {
@@ -214,7 +228,12 @@ export class AwarenessService {
         if (now - awareness.lastActive > maxIdleMs) {
           state.users.delete(socketId);
           this.socketToDocument.delete(socketId);
-          removed.push({ socketId, documentId, userId: awareness.userId });
+          removed.push({
+            socketId,
+            documentId,
+            userId: awareness.userId,
+            sessionId: awareness.sessionId,
+          });
         }
       }
       if (state.users.size === 0) {

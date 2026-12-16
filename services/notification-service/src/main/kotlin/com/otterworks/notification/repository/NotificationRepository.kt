@@ -181,7 +181,7 @@ class NotificationRepository(
 
     suspend fun savePreferences(preference: NotificationPreference) {
         val channelsMap = preference.channels.map { (eventType, channels) ->
-            eventType to AttributeValue.L(channels.map { AttributeValue.S(it.name) })
+            eventType to AttributeValue.L(channels.map { AttributeValue.S(it.wireName) })
         }.toMap()
 
         val item = mapOf(
@@ -229,11 +229,7 @@ class NotificationRepository(
             val channels = channelsMap?.mapValues { (_, value) ->
                 (value as? AttributeValue.L)?.value?.mapNotNull {
                     val name = (it as? AttributeValue.S)?.value ?: return@mapNotNull null
-                    try {
-                        DeliveryChannel.valueOf(name)
-                    } catch (_: IllegalArgumentException) {
-                        null
-                    }
+                    DeliveryChannel.fromWire(name)
                 } ?: emptyList()
             } ?: emptyMap()
 
