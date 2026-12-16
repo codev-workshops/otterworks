@@ -2,6 +2,7 @@ package com.otterworks.notification.consumer
 
 import aws.sdk.kotlin.services.sqs.SqsClient
 import aws.sdk.kotlin.services.sqs.model.DeleteMessageRequest
+import aws.sdk.kotlin.services.sqs.model.Message
 import aws.sdk.kotlin.services.sqs.model.ReceiveMessageRequest
 import com.otterworks.notification.config.AppConfig
 import com.otterworks.notification.model.SqsNotificationMessage
@@ -13,6 +14,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import mu.KotlinLogging
 import redis.clients.jedis.JedisPool
 import redis.clients.jedis.JedisPoolConfig
@@ -79,28 +85,7 @@ class SqsConsumer(
                 }
 
                 for (msg in messages) {
-                    launch {
-                        try {
-                            val body = msg.body ?: return@launch
-                            val event = parseMessage(body)
-
-                            if (event != null) {
-                                notificationService.processEvent(event)
-
-                                val deleteRequest = DeleteMessageRequest {
-                                    queueUrl = config.sqsQueueUrl
-                                    receiptHandle = msg.receiptHandle
-                                }
-                                sqsClient.deleteMessage(deleteRequest)
-                                logger.debug { "Deleted SQS message: ${msg.messageId}" }
-                            } else {
-                                processingErrorsCounter?.increment()
-                                logger.warn { "Failed to parse SQS message: ${msg.messageId}" }
-                            }
-                        } catch (e: Exception) {
-                            logger.error(e) { "Error processing SQS message: ${msg.messageId}" }
-                        }
-                    }
+                    launch { handleMessage(msg) }
                 }
 
                 if (messages.isEmpty()) {
@@ -113,21 +98,63 @@ class SqsConsumer(
         }
     }
 
+    internal suspend fun handleMessage(msg: Message) {
+        try {
+            val event = msg.body?.let { parseMessage(it) }
+            if (event != null) {
+                notificationService.processEvent(event)
+            } else {
+                // Unparseable messages can never succeed; drop them instead of
+                // letting SQS redeliver them forever.
+                processingErrorsCounter?.increment()
+                logger.warn { "Discarding unparseable SQS message: ${msg.messageId}" }
+            }
+            sqsClient.deleteMessage(
+                DeleteMessageRequest {
+                    queueUrl = config.sqsQueueUrl
+                    receiptHandle = msg.receiptHandle
+                },
+            )
+            logger.debug { "Deleted SQS message: ${msg.messageId}" }
+        } catch (e: Exception) {
+            logger.error(e) { "Error processing SQS message: ${msg.messageId}" }
+        }
+    }
+
     internal fun parseMessage(body: String): SqsNotificationMessage? {
         val parser = if (chaosActive("chaos:notification-service:consumer_strict_schema")) strictJson else json
         return try {
-            // Try parsing as direct message first
-            parser.decodeFromString<SqsNotificationMessage>(body)
-        } catch (_: Exception) {
-            try {
-                // Try unwrapping SNS envelope
-                val snsWrapper = parser.decodeFromString<SnsEnvelope>(body)
-                parser.decodeFromString<SqsNotificationMessage>(snsWrapper.Message)
-            } catch (e: Exception) {
-                logger.error(e) { "Failed to parse message body" }
-                null
+            var element = parser.parseToJsonElement(body).jsonObject
+            val snsMessage = element["Message"]
+            if (snsMessage is JsonPrimitive && snsMessage.isString && "eventType" !in element) {
+                element = parser.parseToJsonElement(snsMessage.content).jsonObject
+            }
+            parser.decodeFromJsonElement<SqsNotificationMessage>(normalizeEnvelope(element))
+        } catch (e: Exception) {
+            logger.error(e) { "Failed to parse message body" }
+            null
+        }
+    }
+
+    companion object {
+        /**
+         * Accepts both the canonical flat camelCase event and the legacy
+         * document-service envelope `{"event_type", "timestamp", "payload": {snake_case}}`.
+         */
+        internal fun normalizeEnvelope(element: JsonObject): JsonObject {
+            val payload = element["payload"]
+            val legacyType = element["event_type"]
+            if (legacyType !is JsonPrimitive || payload !is JsonObject) return element
+            return buildJsonObject {
+                payload.forEach { (key, value) -> put(snakeToCamel(key), value) }
+                put("eventType", legacyType)
+                element["timestamp"]?.let { put("timestamp", it) }
             }
         }
+
+        private fun snakeToCamel(key: String): String =
+            key.split('_').mapIndexed { i, part -> if (i == 0) part else part.replaceFirstChar { it.uppercase() } }
+                .joinToString("")
     }
 }
 

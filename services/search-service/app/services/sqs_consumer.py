@@ -114,9 +114,12 @@ class SQSConsumer:
                 "data": body["payload"],
             }
 
-        # Format 2: camelCase flat event from file-service
+        # Format 2: canonical flat camelCase event (shared/events/schemas/)
         if "eventType" in body:
             event_type = body["eventType"]
+            if event_type.startswith("document_"):
+                return SQSConsumer._normalize_document_event(event_type, body)
+
             action_map = {
                 "file_uploaded": "index_file",
                 "file_created": "index_file",
@@ -129,7 +132,7 @@ class SQSConsumer:
             # (name, mimeType, sizeBytes) so they can't be indexed — skip them
             action = action_map.get(event_type)
             if not action:
-                return body
+                return {"action": "skip", "data": {"eventType": event_type}}
 
             if action == "delete":
                 return {
@@ -145,7 +148,7 @@ class SQSConsumer:
                 "action": action,
                 "data": {
                     "id": body.get("fileId", ""),
-                    "name": body.get("name", ""),
+                    "name": body.get("fileName", body.get("name", "")),
                     "mime_type": body.get("mimeType", ""),
                     "owner_id": body.get("ownerId", ""),
                     "folder_id": body.get("folderId", ""),
@@ -159,6 +162,29 @@ class SQSConsumer:
         # Format 3: already in indexer format (action + data)
         return body
 
+    @staticmethod
+    def _normalize_document_event(event_type: str, body: dict[str, Any]) -> dict[str, Any]:
+        def field(camel: str, snake: str, default: Any = None) -> Any:
+            return body.get(camel, body.get(snake, default))
+
+        document_id = field("documentId", "id", "")
+        if event_type == "document_deleted":
+            return {"action": "delete", "data": {"type": "document", "id": document_id}}
+        if event_type not in ("document_created", "document_edited", "document_updated"):
+            return {"action": "skip", "data": {"eventType": event_type}}
+        return {
+            "action": "index_document",
+            "data": {
+                "id": document_id,
+                "title": body.get("title", ""),
+                "content": body.get("content", ""),
+                "owner_id": field("ownerId", "owner_id", ""),
+                "tags": body.get("tags", []),
+                "created_at": field("createdAt", "created_at"),
+                "updated_at": field("updatedAt", "updated_at", body.get("timestamp")),
+            },
+        }
+
     def _process_message(self, sqs: Any, message: dict[str, Any]) -> None:
         """Process a single SQS message."""
         receipt_handle = message.get("ReceiptHandle", "")
@@ -170,6 +196,10 @@ class SQSConsumer:
                 body = json.loads(body["Message"])
 
             body = self._normalize_event(body)
+            if body.get("action") == "skip":
+                logger.debug("sqs_message_skipped", event_type=body["data"].get("eventType"))
+                sqs.delete_message(QueueUrl=self.queue_url, ReceiptHandle=receipt_handle)
+                return
 
             result = self.indexer.process_event(body)
             logger.info("sqs_message_processed", result=result)

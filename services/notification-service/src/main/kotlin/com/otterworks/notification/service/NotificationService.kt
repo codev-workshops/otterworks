@@ -26,9 +26,23 @@ class NotificationService(
     private val pushSentCounter: Counter? = meterRegistry?.counter("notifications.push.sent")
 
     suspend fun processEvent(event: SqsNotificationMessage) {
+        notify(event)
+        if (event.eventType == "comment_added") {
+            event.mentionedUserIds.distinct().forEach { mentioned ->
+                notify(event.copy(eventType = "user_mentioned", mentionedUserId = mentioned))
+            }
+        }
+    }
+
+    private suspend fun notify(event: SqsNotificationMessage) {
         val targetUserId = resolveTargetUserId(event)
         if (targetUserId.isBlank()) {
             logger.warn { "No target user for event: ${event.eventType}" }
+            return
+        }
+        val actorId = resolveActorId(event)
+        if (actorId == targetUserId && event.eventType != "file_shared") {
+            logger.debug { "Skipping self-notification for ${event.eventType} by $actorId" }
             return
         }
 
@@ -66,7 +80,7 @@ class NotificationService(
             message = rendered.message,
             resourceId = resolveResourceId(event),
             resourceType = resolveResourceType(event),
-            actorId = event.actorId.ifEmpty { event.ownerId },
+            actorId = actorId,
             read = false,
             deliveredVia = deliveredVia,
             createdAt = Instant.now().toString(),
@@ -130,6 +144,12 @@ class NotificationService(
                 else -> event.userId
             }
         }
+
+        fun resolveActorId(event: SqsNotificationMessage): String = when (event.eventType) {
+            "comment_added", "user_mentioned" -> event.actorId.ifEmpty { event.authorId }
+            "document_edited" -> event.actorId.ifEmpty { event.editedBy }
+            else -> event.actorId
+        }.ifEmpty { event.ownerId }
 
         fun resolveResourceId(event: SqsNotificationMessage): String {
             return when (event.eventType) {

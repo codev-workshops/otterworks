@@ -204,3 +204,69 @@ def test_golden_path_events_conform_to_schemas(gateway, capture_queue) -> None:
         if (errors := validation_errors(event))
     }
     assert not violations, json.dumps(violations, indent=2)
+
+
+def _queue_depth(sqs: Any, queue_url: str) -> int:
+    attributes = sqs.get_queue_attributes(
+        QueueUrl=queue_url,
+        AttributeNames=["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"],
+    )["Attributes"]
+    return sum(int(value) for value in attributes.values())
+
+
+def test_notification_consumer_accepts_both_envelopes_and_drops_malformed(gateway) -> None:
+    sns = _aws_client("sns")
+    sqs = _aws_client("sqs")
+    try:
+        topic_arn = next(
+            t["TopicArn"] for t in sns.list_topics()["Topics"] if t["TopicArn"].endswith(f":{TOPIC_NAME}")
+        )
+        queue_url = next(
+            url for url in sqs.list_queues().get("QueueUrls", []) if "notification" in url.rsplit("/", 1)[-1]
+        )
+    except (StopIteration, Exception) as exc:  # noqa: BLE001
+        pytest.skip(f"LocalStack notification wiring not available: {exc}")
+
+    owner = _register(gateway, "bus-notify-owner")
+    document_id, legacy_comment, canonical_comment = (str(uuid.uuid4()) for _ in range(3))
+    timestamp = "2026-01-01T00:00:00+00:00"
+    canonical = {
+        "eventType": "comment_added",
+        "documentId": document_id,
+        "commentId": canonical_comment,
+        "authorId": str(uuid.uuid4()),
+        "ownerId": owner["id"],
+        "content": "canonical",
+        "mentionedUserIds": [],
+        "timestamp": timestamp,
+    }
+    assert not validation_errors(canonical)
+    legacy = {
+        "event_type": "comment_added",
+        "timestamp": timestamp,
+        "payload": {
+            "comment_id": legacy_comment,
+            "document_id": document_id,
+            "author_id": str(uuid.uuid4()),
+            "owner_id": owner["id"],
+        },
+    }
+    for message in (json.dumps(canonical), json.dumps(legacy), "{not json"):
+        sns.publish(TopicArn=topic_arn, Message=message)
+
+    deadline = time.monotonic() + CAPTURE_TIMEOUT
+    resource_ids: set[str] = set()
+    while time.monotonic() < deadline and not {legacy_comment, canonical_comment} <= resource_ids:
+        response = gateway.get(
+            "/api/v1/notifications",
+            headers=_headers(owner),
+            params={"user_id": owner["id"], "page": 1, "page_size": 50},
+        )
+        if response.status_code == 200:
+            resource_ids = {n["resourceId"] for n in response.json().get("data", [])}
+        time.sleep(1)
+    assert {legacy_comment, canonical_comment} <= resource_ids, resource_ids
+
+    while time.monotonic() < deadline and _queue_depth(sqs, queue_url):
+        time.sleep(1)
+    assert _queue_depth(sqs, queue_url) == 0, "notification queue still holds undeleted messages"

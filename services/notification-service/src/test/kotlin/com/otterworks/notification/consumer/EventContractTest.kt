@@ -4,7 +4,10 @@ import aws.sdk.kotlin.services.sqs.SqsClient
 import com.otterworks.notification.config.AppConfig
 import com.otterworks.notification.model.DeliveryChannel
 import com.otterworks.notification.service.NotificationService
+import aws.sdk.kotlin.services.sqs.model.Message
+import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -27,7 +30,9 @@ class EventContractTest {
         sqsMaxMessages = 10,
         sqsWaitTimeSeconds = 5,
     )
-    private val consumer = SqsConsumer(mockk<SqsClient>(relaxed = true), mockk<NotificationService>(relaxed = true), config)
+    private val sqsClient = mockk<SqsClient>(relaxed = true)
+    private val notificationService = mockk<NotificationService>(relaxed = true)
+    private val consumer = SqsConsumer(sqsClient, notificationService, config)
 
     @Test
     fun `delivery channels serialize as lowercase wire values`() {
@@ -65,5 +70,21 @@ class EventContractTest {
         assertEquals("comment_added", event.eventType)
         assertEquals("d-1", event.documentId)
         assertEquals("c-1", event.commentId)
+    }
+
+    @Test
+    fun `unparseable messages are deleted instead of redelivered`() = runTest {
+        consumer.handleMessage(Message { messageId = "m-1"; receiptHandle = "rh-1"; body = "not json" })
+        coVerify(exactly = 0) { notificationService.processEvent(any()) }
+        coVerify(exactly = 1) { sqsClient.deleteMessage(match { it.receiptHandle == "rh-1" }) }
+    }
+
+    @Test
+    fun `SNS-wrapped canonical event is processed and deleted`() = runTest {
+        val inner = """{"eventType":"file_shared","fileId":"f-1","ownerId":"o-1","sharedWithUserId":"u-2","permission":"viewer","timestamp":"2026-01-01T00:00:00Z"}"""
+        val body = Json.encodeToString(mapOf("Type" to "Notification", "TopicArn" to "arn", "Message" to inner))
+        consumer.handleMessage(Message { messageId = "m-2"; receiptHandle = "rh-2"; this.body = body })
+        coVerify(exactly = 1) { notificationService.processEvent(match { it.sharedWithUserId == "u-2" && it.permission == "viewer" }) }
+        coVerify(exactly = 1) { sqsClient.deleteMessage(match { it.receiptHandle == "rh-2" }) }
     }
 }

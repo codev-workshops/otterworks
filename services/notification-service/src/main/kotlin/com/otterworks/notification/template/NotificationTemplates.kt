@@ -1,6 +1,7 @@
 package com.otterworks.notification.template
 
 import com.otterworks.notification.model.SqsNotificationMessage
+import com.otterworks.notification.service.NotificationService
 import org.apache.commons.text.StringSubstitutor
 import org.apache.commons.text.lookup.StringLookupFactory
 
@@ -118,7 +119,7 @@ object NotificationTemplates {
         )
 
         val variables = mapOf(
-            "actorId" to (event.actorId.ifEmpty { event.ownerId }),
+            "actorId" to NotificationService.resolveActorId(event),
             "fileId" to event.fileId,
             "documentId" to event.documentId,
             "commentId" to event.commentId,

@@ -39,6 +39,11 @@ data class SqsNotificationMessage(
     val userId: String = "",
     val actorId: String = "",
     val mentionedUserId: String = "",
+    val authorId: String = "",
+    val editedBy: String = "",
+    val mentionedUserIds: List<String> = emptyList(),
+    val content: String = "",
+    val permission: String = "",
     val timestamp: String,
 )
 

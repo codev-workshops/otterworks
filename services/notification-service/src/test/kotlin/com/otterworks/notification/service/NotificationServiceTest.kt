@@ -246,4 +246,44 @@ class NotificationServiceTest {
 
         coVerify { webSocketManager.pushNotification("user-3", any()) }
     }
+
+    @Test
+    fun `comment_added notifies document owner and fans out user_mentioned`() = runTest {
+        val event = SqsNotificationMessage(
+            eventType = "comment_added",
+            documentId = "doc-1",
+            commentId = "comment-1",
+            ownerId = "owner-1",
+            authorId = "author-1",
+            mentionedUserIds = listOf("mentioned-1", "mentioned-1", "mentioned-2"),
+            timestamp = "2024-01-01T00:00:00Z",
+        )
+        coEvery { repository.getPreferences(any()) } answers { NotificationPreference(userId = firstArg()) }
+
+        service.processEvent(event)
+
+        val saved = mutableListOf<Notification>()
+        coVerify(exactly = 3) { repository.saveNotification(capture(saved)) }
+        val comment = saved.single { it.type == "comment_added" }
+        assertEquals("owner-1", comment.userId)
+        assertEquals("author-1", comment.actorId)
+        assertEquals("comment-1", comment.resourceId)
+        val mentions = saved.filter { it.type == "user_mentioned" }
+        assertEquals(setOf("mentioned-1", "mentioned-2"), mentions.map { it.userId }.toSet())
+        assertTrue(mentions.all { it.actorId == "author-1" && it.resourceId == "doc-1" })
+    }
+
+    @Test
+    fun `document_edited by the owner does not notify the owner`() = runTest {
+        service.processEvent(
+            SqsNotificationMessage(
+                eventType = "document_edited",
+                documentId = "doc-1",
+                ownerId = "owner-1",
+                editedBy = "owner-1",
+                timestamp = "2024-01-01T00:00:00Z",
+            ),
+        )
+        coVerify(exactly = 0) { repository.saveNotification(any()) }
+    }
 }
