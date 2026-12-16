@@ -54,6 +54,9 @@ services:
     environment:
       BILLING_SVC_DATABASE_URL: postgresql://billing_svc:billing_svc@billing-service-db:5432/billing_svc_${NS:-dev}
       BILLING_SVC_ALLOW_INTERNAL_RESET: "true"
+      BILLING_SVC_OTEL_ENABLED: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: billing-service
     ports:
       - "127.0.0.1:${PROCS_TARGET_PORT:-8097}:8097"
     healthcheck:
