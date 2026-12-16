@@ -2,7 +2,11 @@ package com.otterworks.notification.consumer
 
 import aws.sdk.kotlin.services.sqs.SqsClient
 import com.otterworks.notification.config.AppConfig
+import com.otterworks.notification.events.NotificationEventPublisher
 import com.otterworks.notification.model.DeliveryChannel
+import com.otterworks.notification.model.NotificationLifecycleEvent
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import com.otterworks.notification.service.NotificationService
 import aws.sdk.kotlin.services.sqs.model.Message
 import io.mockk.coVerify
@@ -86,5 +90,43 @@ class EventContractTest {
         consumer.handleMessage(Message { messageId = "m-2"; receiptHandle = "rh-2"; this.body = body })
         coVerify(exactly = 1) { notificationService.processEvent(match { it.sharedWithUserId == "u-2" && it.permission == "viewer" }) }
         coVerify(exactly = 1) { sqsClient.deleteMessage(match { it.receiptHandle == "rh-2" }) }
+    }
+
+    @Test
+    fun `notification_sent serializes schema fields with lowercase channel and no nulls`() {
+        val encoded = NotificationEventPublisher.encode(
+            NotificationLifecycleEvent(
+                eventType = "notification_sent",
+                notificationId = "n-1",
+                userId = "u-1",
+                type = "comment_added",
+                channel = DeliveryChannel.IN_APP,
+                timestamp = "2026-01-01T00:00:00Z",
+            ),
+        )
+        val obj = Json.parseToJsonElement(encoded).jsonObject
+        assertEquals(setOf("eventType", "notificationId", "userId", "type", "channel", "timestamp"), obj.keys)
+        assertEquals("in_app", obj["channel"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `notification_failed carries error fields and retry count`() {
+        val obj = Json.parseToJsonElement(
+            NotificationEventPublisher.encode(
+                NotificationLifecycleEvent(
+                    eventType = "notification_failed",
+                    notificationId = "n-1",
+                    userId = "u-1",
+                    channel = DeliveryChannel.EMAIL,
+                    errorCode = "EMAIL_SEND_FAILED",
+                    errorMessage = "boom",
+                    retryCount = 0,
+                    timestamp = "2026-01-01T00:00:00Z",
+                ),
+            ),
+        ).jsonObject
+        assertEquals("email", obj["channel"]!!.jsonPrimitive.content)
+        assertEquals("EMAIL_SEND_FAILED", obj["errorCode"]!!.jsonPrimitive.content)
+        assertEquals("0", obj["retryCount"]!!.jsonPrimitive.content)
     }
 }

@@ -1,5 +1,6 @@
 package com.otterworks.notification.service
 
+import com.otterworks.notification.events.NotificationEventPublisher
 import com.otterworks.notification.model.DeliveryChannel
 import com.otterworks.notification.model.Notification
 import com.otterworks.notification.model.NotificationPreference
@@ -285,5 +286,71 @@ class NotificationServiceTest {
             ),
         )
         coVerify(exactly = 0) { repository.saveNotification(any()) }
+    }
+
+    private val publisher = mockk<NotificationEventPublisher>(relaxed = true)
+    private val publishingService = NotificationService(
+        repository = repository,
+        emailSender = emailSender,
+        webSocketManager = webSocketManager,
+        meterRegistry = null,
+        eventPublisher = publisher,
+    )
+
+    private fun shareEvent() = SqsNotificationMessage(
+        eventType = "file_shared",
+        fileId = "file-1",
+        ownerId = "owner-1",
+        sharedWithUserId = "user-2",
+        permission = "viewer",
+        timestamp = "2024-01-01T00:00:00Z",
+    )
+
+    @Test
+    fun `publishes notification_sent per delivered channel`() = runTest {
+        coEvery { repository.getPreferences("user-2") } returns NotificationPreference(userId = "user-2")
+        coEvery { emailSender.sendEmail(any(), any(), any()) } returns true
+        coEvery { webSocketManager.pushNotification(any(), any()) } returns 0
+
+        publishingService.processEvent(shareEvent())
+
+        coVerify(exactly = 1) { publisher.notificationSent(match { it.type == "file_shared" }, DeliveryChannel.IN_APP) }
+        coVerify(exactly = 1) { publisher.notificationSent(any(), DeliveryChannel.EMAIL) }
+        coVerify(exactly = 0) { publisher.notificationSent(any(), DeliveryChannel.PUSH) }
+        coVerify(exactly = 0) { publisher.notificationFailed(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `publishes notification_failed when email delivery fails`() = runTest {
+        coEvery { repository.getPreferences("user-2") } returns NotificationPreference(userId = "user-2")
+        coEvery { emailSender.sendEmail(any(), any(), any()) } returns false
+        coEvery { webSocketManager.pushNotification(any(), any()) } returns 0
+
+        publishingService.processEvent(shareEvent())
+
+        coVerify(exactly = 1) {
+            publisher.notificationFailed(any(), DeliveryChannel.EMAIL, "EMAIL_SEND_FAILED", any(), 0)
+        }
+    }
+
+    @Test
+    fun `non-notification bus events are ignored`() = runTest {
+        publishingService.processEvent(
+            SqsNotificationMessage(eventType = "notification_sent", userId = "user-2", timestamp = "2024-01-01T00:00:00Z"),
+        )
+        coVerify(exactly = 0) { repository.saveNotification(any()) }
+    }
+
+    @Test
+    fun `markAsRead publishes notification_read for unread notifications`() = runTest {
+        val notification = Notification(
+            id = "n-1", userId = "user-2", type = "file_shared", title = "t", message = "m",
+            createdAt = "2024-01-01T00:00:00Z",
+        )
+        coEvery { repository.getNotificationById("n-1") } returns notification
+        coEvery { repository.markAsRead("n-1") } returns true
+
+        assertTrue(publishingService.markAsRead("n-1"))
+        coVerify(exactly = 1) { publisher.notificationRead(notification, any()) }
     }
 }

@@ -1,6 +1,13 @@
 package com.otterworks.notification.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 @Serializable
 enum class EventType {
@@ -62,12 +69,47 @@ data class Notification(
     val createdAt: String,
 )
 
-@Serializable
-enum class DeliveryChannel {
-    EMAIL,
-    IN_APP,
-    PUSH;
+@Serializable(with = DeliveryChannelSerializer::class)
+enum class DeliveryChannel(val wireName: String) {
+    EMAIL("email"),
+    IN_APP("in_app"),
+    PUSH("push");
+
+    companion object {
+        /** Accepts the lowercase wire value and, for stored legacy data, the constant name. */
+        fun fromWire(value: String): DeliveryChannel? =
+            entries.find { it.wireName == value || it.name == value }
+    }
 }
+
+object DeliveryChannelSerializer : KSerializer<DeliveryChannel> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("DeliveryChannel", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: DeliveryChannel) = encoder.encodeString(value.wireName)
+
+    override fun deserialize(decoder: Decoder): DeliveryChannel {
+        val value = decoder.decodeString()
+        return DeliveryChannel.fromWire(value) ?: throw SerializationException("Unknown delivery channel: $value")
+    }
+}
+
+@Serializable
+data class NotificationLifecycleEvent(
+    val eventType: String,
+    val notificationId: String,
+    val userId: String,
+    val type: String? = null,
+    val channel: DeliveryChannel? = null,
+    val subject: String? = null,
+    val resourceId: String? = null,
+    val resourceType: String? = null,
+    val readAt: String? = null,
+    val errorCode: String? = null,
+    val errorMessage: String? = null,
+    val retryCount: Int? = null,
+    val timestamp: String,
+)
 
 @Serializable
 data class NotificationPreference(
