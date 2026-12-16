@@ -128,8 +128,6 @@ public class SnsConsumer : BackgroundService
             ["file_shared"] = new("share", "file", "fileId", ["ownerId"], ["sharedWithUserId", "permission"]),
             ["document_created"] = new("create", "document", "documentId", ["ownerId"], ["title"]),
             ["document_edited"] = new("update", "document", "documentId", ["editedBy", "ownerId"], ["versionNumber", "wordCount"]),
-            // Legacy alias emitted by document-service before document_edited became canonical.
-            ["document_updated"] = new("update", "document", "documentId", ["editedBy", "ownerId"], ["versionNumber", "wordCount"]),
             ["document_deleted"] = new("delete", "document", "documentId", ["deletedBy", "ownerId"], ["ownerId"]),
             ["comment_added"] = new("comment", "document", "documentId", ["authorId"], ["commentId"]),
         };

@@ -26,9 +26,12 @@ const schema = JSON.parse(
 const ajv = new Ajv({ allErrors: true, strict: false });
 addFormats(ajv);
 const validators = new Map(
-  Object.values(schema.definitions as Record<string, { properties: { eventType: { const: string } } }>).map(
-    (definition) => [definition.properties.eventType.const, ajv.compile(definition)],
-  ),
+  Object.values(
+    schema.definitions as Record<
+      string,
+      { properties: { eventType: { const: string } } }
+    >,
+  ).map((definition) => [definition.properties.eventType.const, ajv.compile(definition)]),
 );
 
 function expectConforms(event: Record<string, unknown>, eventType: string): void {
@@ -112,14 +115,19 @@ describe('collaboration event contract', () => {
   function connect(userId: string, name: string): Promise<ClientSocket> {
     const token = jwt.sign({ sub: userId, name, email: `${name}@test.com` }, JWT_SECRET); // nosemgrep: javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret
     return new Promise((resolve, reject) => {
-      const client = clientIO(`http://localhost:${port}`, { auth: { token }, transports: ['websocket'] });
+      const client = clientIO(`http://localhost:${port}`, {
+        auth: { token },
+        transports: ['websocket'],
+      });
       client.on('connect', () => resolve(client));
       client.on('connect_error', reject);
     });
   }
 
   function join(client: ClientSocket, documentId: string): Promise<void> {
-    return new Promise((resolve) => client.emit('join-document', { documentId }, () => resolve()));
+    return new Promise((resolve) =>
+      client.emit('join-document', { documentId }, () => resolve()),
+    );
   }
 
   function next<T>(client: ClientSocket, event: string): Promise<T> {

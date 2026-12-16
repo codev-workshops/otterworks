@@ -14,9 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import mu.KotlinLogging
@@ -129,32 +127,11 @@ class SqsConsumer(
             if (snsMessage is JsonPrimitive && snsMessage.isString && "eventType" !in element) {
                 element = parser.parseToJsonElement(snsMessage.content).jsonObject
             }
-            parser.decodeFromJsonElement<SqsNotificationMessage>(normalizeEnvelope(element))
+            parser.decodeFromJsonElement<SqsNotificationMessage>(element)
         } catch (e: Exception) {
             logger.error(e) { "Failed to parse message body" }
             null
         }
-    }
-
-    companion object {
-        /**
-         * Accepts both the canonical flat camelCase event and the legacy
-         * document-service envelope `{"event_type", "timestamp", "payload": {snake_case}}`.
-         */
-        internal fun normalizeEnvelope(element: JsonObject): JsonObject {
-            val payload = element["payload"]
-            val legacyType = element["event_type"]
-            if (legacyType !is JsonPrimitive || payload !is JsonObject) return element
-            return buildJsonObject {
-                payload.forEach { (key, value) -> put(snakeToCamel(key), value) }
-                put("eventType", legacyType)
-                element["timestamp"]?.let { put("timestamp", it) }
-            }
-        }
-
-        private fun snakeToCamel(key: String): String =
-            key.split('_').mapIndexed { i, part -> if (i == 0) part else part.replaceFirstChar { it.uppercase() } }
-                .joinToString("")
     }
 }
 

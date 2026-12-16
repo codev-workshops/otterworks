@@ -90,32 +90,10 @@ class SQSConsumer:
 
     @staticmethod
     def _normalize_event(body: dict[str, Any]) -> dict[str, Any]:
-        """Normalize event payloads from different services into the indexer format.
+        """Normalize canonical events (shared/events/schemas/) into the indexer format.
 
-        Handles:
-        - snake_case events with nested payload (document-service format)
-        - camelCase flat events from file-service (eventType, fileId, etc.)
+        Bodies already in indexer format (``action`` + ``data``) pass through.
         """
-        # Format 1: snake_case with nested payload (document-service)
-        if "event_type" in body and "payload" in body:
-            action_map = {
-                "document_created": "index_document",
-                "document_updated": "index_document",
-                "document_edited": "index_document",
-                "document_deleted": "delete",
-                "file_created": "index_file",
-                "file_uploaded": "index_file",
-                "file_updated": "index_file",
-                "file_deleted": "delete",
-                "file_trashed": "delete",
-                "file_restored": "index_file",
-            }
-            return {
-                "action": action_map.get(body["event_type"], body["event_type"]),
-                "data": body["payload"],
-            }
-
-        # Format 2: canonical flat camelCase event (shared/events/schemas/)
         if "eventType" in body:
             event_type = body["eventType"]
             if event_type.startswith("document_"):
@@ -149,7 +127,7 @@ class SQSConsumer:
                 "action": action,
                 "data": {
                     "id": body.get("fileId", ""),
-                    "name": body.get("fileName", body.get("name", "")),
+                    "name": body.get("fileName", ""),
                     "mime_type": body.get("mimeType", ""),
                     "owner_id": body.get("ownerId", ""),
                     "folder_id": body.get("folderId", ""),
@@ -160,18 +138,14 @@ class SQSConsumer:
                 },
             }
 
-        # Format 3: already in indexer format (action + data)
         return body
 
     @staticmethod
     def _normalize_document_event(event_type: str, body: dict[str, Any]) -> dict[str, Any]:
-        def field(camel: str, snake: str, default: Any = None) -> Any:
-            return body.get(camel, body.get(snake, default))
-
-        document_id = field("documentId", "id", "")
+        document_id = body.get("documentId", "")
         if event_type == "document_deleted":
             return {"action": "delete", "data": {"type": "document", "id": document_id}}
-        if event_type not in ("document_created", "document_edited", "document_updated"):
+        if event_type not in ("document_created", "document_edited"):
             return {"action": "skip", "data": {"eventType": event_type}}
         return {
             "action": "index_document",
@@ -179,10 +153,10 @@ class SQSConsumer:
                 "id": document_id,
                 "title": body.get("title", ""),
                 "content": body.get("content", ""),
-                "owner_id": field("ownerId", "owner_id", ""),
+                "owner_id": body.get("ownerId", ""),
                 "tags": body.get("tags", []),
-                "created_at": field("createdAt", "created_at"),
-                "updated_at": field("updatedAt", "updated_at", body.get("timestamp")),
+                "created_at": body.get("createdAt"),
+                "updated_at": body.get("updatedAt", body.get("timestamp")),
             },
         }
 

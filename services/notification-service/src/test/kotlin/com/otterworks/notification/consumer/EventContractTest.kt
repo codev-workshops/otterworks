@@ -17,6 +17,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 /** Consumer/producer contract against shared/events/schemas/. */
 class EventContractTest {
@@ -65,15 +66,12 @@ class EventContractTest {
     }
 
     @Test
-    fun `parses legacy nested document-service envelope during transition`() {
+    fun `legacy nested document-service envelope is no longer accepted`() {
         val event = consumer.parseMessage(
             """{"event_type":"comment_added","timestamp":"2026-01-01T00:00:00+00:00",
                "payload":{"comment_id":"c-1","document_id":"d-1","author_id":"a-1"}}""",
         )
-        assertNotNull(event)
-        assertEquals("comment_added", event.eventType)
-        assertEquals("d-1", event.documentId)
-        assertEquals("c-1", event.commentId)
+        assertNull(event)
     }
 
     @Test

@@ -214,7 +214,7 @@ def _queue_depth(sqs: Any, queue_url: str) -> int:
     return sum(int(value) for value in attributes.values())
 
 
-def test_notification_consumer_accepts_both_envelopes_and_drops_malformed(gateway) -> None:
+def test_notification_consumer_processes_canonical_and_drops_legacy_and_malformed(gateway) -> None:
     sns = _aws_client("sns")
     sqs = _aws_client("sqs")
     try:
@@ -256,7 +256,7 @@ def test_notification_consumer_accepts_both_envelopes_and_drops_malformed(gatewa
 
     deadline = time.monotonic() + CAPTURE_TIMEOUT
     resource_ids: set[str] = set()
-    while time.monotonic() < deadline and not {legacy_comment, canonical_comment} <= resource_ids:
+    while time.monotonic() < deadline and canonical_comment not in resource_ids:
         response = gateway.get(
             "/api/v1/notifications",
             headers=_headers(owner),
@@ -265,7 +265,8 @@ def test_notification_consumer_accepts_both_envelopes_and_drops_malformed(gatewa
         if response.status_code == 200:
             resource_ids = {n["resourceId"] for n in response.json().get("data", [])}
         time.sleep(1)
-    assert {legacy_comment, canonical_comment} <= resource_ids, resource_ids
+    assert canonical_comment in resource_ids, resource_ids
+    assert legacy_comment not in resource_ids, "legacy envelope must no longer be consumed"
 
     while time.monotonic() < deadline and _queue_depth(sqs, queue_url):
         time.sleep(1)
