@@ -431,11 +431,12 @@ jobs:
       # Scoped to the control plane. `scripts/` has a backlog of findings that
       # would make this gate permanently red, and so ignored; widen it once
       # that is cleared.
-      - run: shellcheck demo-platform/reaper/*.sh demo-platform/scripts/*.sh demo-platform/lib/*.sh demo-platform/runner/entrypoint.sh
+      - run: shellcheck demo-platform/reaper/*.sh demo-platform/scripts/*.sh demo-platform/lib/*.sh demo-platform/runner/entrypoint.sh demo-platform/runner/test-entrypoint.sh
       - run: ./demo-platform/reaper/test-reaper.sh
       - run: ./demo-platform/reaper/test-idle-suspend.sh
       - run: ./demo-platform/reaper/test-infra-sweep.sh
       - run: ./demo-platform/reaper/test-orphan-sweep.sh
+      - run: ./demo-platform/runner/test-entrypoint.sh
 
   # Terraform validation for the demo control plane's own stack
   demo-platform-terraform:

@@ -185,12 +185,14 @@ namespace, so no extra labelling) plus `ingress-nginx`; Services stay
 `ClusterIP`.
 
 Create or redeploy through CD, falling back to the script when the runner Job
-fails. The runner needs two things from the platform release
-(`demo-platform/helm/demo-platform`): the `monitoring.coreos.com` rules on its
-ClusterRole, and `repoHttpsUrl` + `secret.githubToken` so it can fetch the
-branch (the runner image ships the tree without `.git`; the entrypoint
-initializes a repository and fetches the branch shallowly). Keep the fallback on
-the same host suffix as CD so the ingress matches the tenant's published URLs:
+fails. The platform release (`demo-platform/helm/demo-platform`) must grant the
+runner ClusterRole the `monitoring.coreos.com` permissions. The runner executes
+only its pinned image tree; `TENANT_BRANCH` selects the prebuilt `tenant-incident`
+images and alert labels, but the branch is never fetched or executed. CD does
+not deploy branch-specific chart or overlay changes: land those on `main` and
+rebuild the runner image, or use the operator fallback below from a trusted
+checkout. Keep the fallback on the same host suffix as CD so the ingress matches
+the tenant's published URLs:
 
 ```bash
 git push origin <before-sha>:demo-incident
@@ -244,8 +246,10 @@ cluster".
   `demo-platform-ops`) to manage `servicemonitors` and `prometheusrules`;
   `demo-platform/helm/demo-platform/templates/rbac.yaml` grants it, and the
   platform release must be upgraded for the grant to take effect. The runner
-  also needs `GITHUB_TOKEN` + `REPO_HTTPS_URL` to check out a tenant branch;
-  without them it deploys its bundled tree (no per-branch chart or overlay
-  changes). Until both are in place, use the `deploy-tenant.sh` fallback above.
+  executes only the tree pinned in its image and has no GitHub token or repo URL
+  prerequisites. `TENANT_BRANCH` selects prebuilt `tenant-<id>` image tags and
+  alert labels only. Branch-specific chart or overlay changes are not deployed
+  by CD: land them on `main` and rebuild the runner image, or deploy them from a
+  trusted operator checkout with the `deploy-tenant.sh` fallback above.
 - **Tenant JWT secrets must be at least 32 bytes**: auth-service rejects shorter
   HS256 keys at boot (`openssl rand -hex 32`).

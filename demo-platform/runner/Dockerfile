@@ -60,8 +60,8 @@ RUN curl -fsSL -o /tmp/terraform.zip \
   && chmod +x /usr/local/bin/terraform \
   && terraform version
 
-# The repo (scripts/ + demo-platform/) — the runner checks out the requested
-# branch at runtime via entrypoint.sh (TENANT_BRANCH).
+# The repo (scripts/ + demo-platform/) — this pinned image tree is the only code
+# the runner executes; entrypoint.sh does not check out a branch at runtime.
 WORKDIR /workspace
 COPY . /workspace
 

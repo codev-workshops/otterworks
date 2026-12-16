@@ -246,12 +246,16 @@ kubectl -n otterworks-incident get pods,ingress
 ```
 
 If the CD runner Job fails (`kubectl -n otterworks-platform logs job/deploy-incident-<epoch>`;
-it needs `monitoring.coreos.com` RBAC on its ClusterRole and `GITHUB_TOKEN` +
-`REPO_HTTPS_URL` to check out the branch — see `docs/MULTI-TENANT-RUNBOOK.md`),
-deploy the same branch from a checkout with the same host suffix CD uses, so
-external-dns (whose domain filter is `demo.otterworks.app`) keeps the records.
-The Actions `build` job has already pushed `otterworks/document-service:tenant-incident`,
-which the script picks up:
+it needs `monitoring.coreos.com` RBAC on its ClusterRole — see
+`docs/MULTI-TENANT-RUNBOOK.md`), deploy the same branch from a trusted checkout
+with the same host suffix CD uses, so external-dns (whose domain filter is
+`demo.otterworks.app`) keeps the records. The runner executes only its pinned
+image tree; the branch is never fetched or executed. `TENANT_BRANCH` selects
+prebuilt `tenant-incident` images and labels only. Branch-specific chart or
+overlay changes are not deployed by CD; land them on `main` and rebuild the
+runner image, or use the trusted-checkout fallback. The Actions `build` job has
+already pushed `otterworks/document-service:tenant-incident`, which the script
+picks up:
 
 ```bash
 git checkout demo-incident
