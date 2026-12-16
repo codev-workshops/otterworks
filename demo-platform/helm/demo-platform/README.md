@@ -33,6 +33,15 @@ Deploys the OtterWorks **Demo Platform control plane** into the
 | `dashboard.image` | `<registry>/otterworks/demo-ops-dashboard:<tag>` |
 | `secret.dashboardPasscode` | required (see below) |
 | `secret.sessionSecret` | required (see below) |
+| `ciOidcAudience` | Audience requested by branch CI and verified by the dashboard. |
+| `ciTrustedRepos` | Comma-separated `owner/repo` entries, optionally with `=<tenantPrefix>`. |
+
+The dashboard defaults to `otterworks-demo-ops` and trusts
+`Cognition-Partner-Workshops/otterworks` plus
+`COG-GTM/otterworks=gtm`. The latter prefix must match that fork's
+`TENANT_PREFIX` repository variable. Set `ciTrustedRepos` to an empty string to
+disable branch CI sync. If `DEMO_OPS_OIDC_AUDIENCE` is set in GitHub Actions,
+configure the same value here as `ciOidcAudience`.
 
 ## Passing the passcode secret WITHOUT putting it on argv
 

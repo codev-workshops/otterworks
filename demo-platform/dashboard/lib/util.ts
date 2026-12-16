@@ -10,6 +10,18 @@ export function sanitizeId(raw: string): string {
   return s;
 }
 
+export function branchTenantId(branch: string, tenantPrefix = ""): string {
+  const branchId = branch.replace(/^(workshop|demo)[-/]/, "");
+  const raw = `${tenantPrefix ? `${tenantPrefix}-` : ""}${branchId}`;
+  return raw
+    .replace(/[A-Z]/g, (char) => String.fromCharCode(char.charCodeAt(0) + 32))
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
+}
+
 export function isValidId(id: string): boolean {
   return /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id);
 }

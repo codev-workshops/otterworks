@@ -1,10 +1,11 @@
-# The identity GitHub Actions uses to ship tenant environments.
+# The separate identities GitHub Actions uses to ship golden and branch tenants.
 #
-# Continuous delivery needs to do two things: push service images to ECR, and
-# tell the Demo Ops dashboard to redeploy the tenant that owns the branch. It
-# deliberately gets no more than that -- no EKS, no RDS, no control-table
-# writes -- because the dashboard's runner Job already holds that authority
-# under its own IRSA role, behind validation and an audit trail.
+# The main role may publish golden images and read the passcode for the main
+# deployment. The branch role can publish only in its separate ECR namespace and
+# has no passcode access; branch deployment authenticates directly to the
+# dashboard with a GitHub OIDC token. Neither role gets EKS, RDS or control-table
+# writes because the dashboard runner holds that authority behind validation and
+# an audit trail.
 #
 # Federated (OIDC) rather than an IAM user: a workflow exchanges a short-lived
 # GitHub token for equally short-lived AWS credentials, so there is no static
@@ -33,22 +34,11 @@ data "aws_iam_policy_document" "github_actions_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # Ref-scoped, not `repo:<org>/<repo>:*`. The wildcard form would let any
-    # branch -- including one pushed by a workshop attendee with write access --
-    # assume this role and publish images the golden app then serves. Only the
-    # branches CD actually deploys are trusted, per repository, so a fork gets
-    # credentials for its own ephemeral environments and not for main.
-    # `pull_request`, `environment` and tag subjects are excluded by the same
-    # token: a fork PR never gets credentials, and neither does a pushed tag
-    # (release builds run from main via workflow_dispatch -- see
-    # .github/workflows/docker-build.yml).
+    # The golden role trusts only the exact main ref in explicitly-owned repos.
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values = flatten([
-        for repo, refs in var.github_actions_trusted_repos :
-        [for ref in refs : "repo:${repo}:ref:refs/heads/${ref}"]
-      ])
+      values   = [for repo in var.github_actions_main_repos : "repo:${repo}:ref:refs/heads/main"]
     }
   }
 }
@@ -128,4 +118,133 @@ resource "aws_iam_role_policy" "github_actions" {
   name   = "cd-access"
   role   = aws_iam_role.github_actions[0].id
   policy = data.aws_iam_policy_document.github_actions[0].json
+}
+
+data "aws_iam_policy_document" "github_actions_branch_trust" {
+  count = var.enable_github_actions_role ? 1 : 0
+
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [data.aws_iam_openid_connect_provider.github[0].arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:sub"
+      values = flatten([
+        for repo, refs in var.github_actions_branch_repos :
+        [for ref in refs : "repo:${repo}:ref:refs/heads/${ref}"]
+      ])
+    }
+  }
+}
+
+resource "aws_iam_role" "github_actions_branch" {
+  count = var.enable_github_actions_role ? 1 : 0
+
+  name                 = "otterworks-github-actions-branch"
+  description          = "GitHub Actions CD: push isolated branch images and request tenant redeploys"
+  assume_role_policy   = data.aws_iam_policy_document.github_actions_branch_trust[0].json
+  max_session_duration = 3600
+
+  tags = {
+    Purpose = "Continuous delivery for isolated branch tenants"
+  }
+}
+
+data "aws_iam_policy_document" "github_actions_branch" {
+  count = var.enable_github_actions_role ? 1 : 0
+
+  statement {
+    sid       = "EcrAuth"
+    effect    = "Allow"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "EcrGoldenPull"
+    effect = "Allow"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchGetImage",
+      "ecr:DescribeImages",
+      "ecr:GetDownloadUrlForLayer",
+    ]
+    resources = ["arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${var.ecr_repo_prefix}/*"]
+  }
+
+  statement {
+    sid    = "EcrBranchPush"
+    effect = "Allow"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchDeleteImage",
+      "ecr:BatchGetImage",
+      "ecr:CompleteLayerUpload",
+      "ecr:DescribeImages",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:InitiateLayerUpload",
+      "ecr:PutImage",
+      "ecr:UploadLayerPart",
+    ]
+    resources = ["arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${var.branch_ecr_repo_prefix}/*"]
+  }
+
+  # ECR has no image-tag IAM condition key, so isolation is by repository
+  # namespace. `otterworks-branch/x` does not match `otterworks/*`.
+  statement {
+    sid    = "DenyGoldenRepoWrites"
+    effect = "Deny"
+    actions = [
+      "ecr:BatchDeleteImage",
+      "ecr:CompleteLayerUpload",
+      "ecr:DeleteLifecyclePolicy",
+      "ecr:DeleteRepository",
+      "ecr:DeleteRepositoryPolicy",
+      "ecr:InitiateLayerUpload",
+      "ecr:PutImage",
+      "ecr:PutImageScanningConfiguration",
+      "ecr:PutImageTagMutability",
+      "ecr:PutLifecyclePolicy",
+      "ecr:ReplicateImage",
+      "ecr:SetRepositoryPolicy",
+      "ecr:TagResource",
+      "ecr:UntagResource",
+      "ecr:UploadLayerPart",
+    ]
+    resources = ["arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${var.ecr_repo_prefix}/*"]
+  }
+
+  statement {
+    sid       = "DenyDashboardPasscode"
+    effect    = "Deny"
+    actions   = ["secretsmanager:*"]
+    resources = [aws_secretsmanager_secret.dashboard_passcode.arn]
+  }
+
+  statement {
+    sid       = "DenyDashboardPasscodeKey"
+    effect    = "Deny"
+    actions   = ["kms:*"]
+    resources = [aws_kms_key.dashboard_passcode.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_branch" {
+  count = var.enable_github_actions_role ? 1 : 0
+
+  name   = "cd-branch-access"
+  role   = aws_iam_role.github_actions_branch[0].id
+  policy = data.aws_iam_policy_document.github_actions_branch[0].json
 }

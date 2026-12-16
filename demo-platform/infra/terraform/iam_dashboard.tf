@@ -265,7 +265,10 @@ data "aws_iam_policy_document" "dashboard" {
       "ecr:DescribeImages", "ecr:DescribeRepositories",
       "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer",
     ]
-    resources = ["arn:aws:ecr:${var.aws_region}:${local.account_id}:repository/${var.ecr_repo_prefix}/*"]
+    resources = [
+      "arn:aws:ecr:${var.aws_region}:${local.account_id}:repository/${var.ecr_repo_prefix}/*",
+      "arn:aws:ecr:${var.aws_region}:${local.account_id}:repository/${var.branch_ecr_repo_prefix}/*",
+    ]
   }
 
   # Reaper orphan sweep enumerates all app tables/buckets to compare against the

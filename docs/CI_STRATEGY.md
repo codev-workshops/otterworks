@@ -2,7 +2,8 @@
 
 ## Current CI Architecture
 
-OtterWorks uses **3 GitHub Actions workflows** that run on every push to `main` and on all PRs targeting `main`:
+The repository has three service validation/build workflows (`ci.yml`, `security-scan.yml`,
+`docker-build.yml`) plus the separate tenant CD workflow described below.
 
 ### 1. `ci.yml` — Service Build & Test Pipeline
 
@@ -42,6 +43,24 @@ Uses `dorny/paths-filter` for **change detection** — only services with modifi
 **Trigger:** Push to `main`, version tags (`v*`)
 
 Builds all 12 service Docker images in a matrix and pushes to ECR (`<AWS_ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/workshop/otterworks-<service>`). Requires `AWS_ROLE_ARN` secret for OIDC-based ECR authentication.
+
+## Tenant CD trust boundaries
+
+`.github/workflows/cd-tenant.yml` uses separate GitHub OIDC roles for `main` and
+`workshop-*`/`demo-*` refs. The existing `AWS_ROLE_ARN` role remains main-only and
+can write golden `otterworks/*` images. Branch workflows use
+`AWS_BRANCH_ROLE_ARN`, which writes only the separate `otterworks-branch/*`
+namespace, can pull golden images, and is explicitly denied the dashboard passcode
+and its KMS key. ECR has no image-tag IAM condition key, so repository-level
+separation is the security boundary; the workflow's golden-image guard is only
+defense in depth.
+
+The main deployment continues to use the passcode-based `tenant.sh sync` path.
+Branch deployment requests a GitHub OIDC token with audience
+`otterworks-demo-ops` (or `DEMO_OPS_OIDC_AUDIENCE`) and calls `tenant.sh ci-sync`.
+The dashboard verifies the token and checks `CI_TRUSTED_REPOS`, including optional
+tenant-prefix mappings such as `COG-GTM/otterworks=gtm`. This route never accepts
+tenant, branch, image-tag, or TTL choices from the request body.
 
 ## Current State (Post-Fix)
 

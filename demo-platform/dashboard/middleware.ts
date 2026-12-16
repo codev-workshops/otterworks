@@ -70,6 +70,7 @@ function isPublicPath(pathname: string): boolean {
 
 export async function middleware(req: NextRequest): Promise<NextResponse> {
   const { pathname } = req.nextUrl;
+  if (pathname === "/api/ci/sync") return NextResponse.next();
   if (isPublicPath(pathname)) return NextResponse.next();
 
   const secret = process.env.SESSION_SECRET;

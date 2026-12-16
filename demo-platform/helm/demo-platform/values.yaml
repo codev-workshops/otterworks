@@ -44,6 +44,11 @@ runnerImage: REGISTRY/otterworks/demo-runner:latest
 # variants rely on --image-tag. Not committed with a real value on purpose.
 repoHttpsUrl: ""
 
+# GitHub Actions OIDC settings for branch-triggered tenant sync. Keep the
+# audience aligned with the DEMO_OPS_OIDC_AUDIENCE repository variable.
+ciOidcAudience: otterworks-demo-ops
+ciTrustedRepos: "Cognition-Partner-Workshops/otterworks,COG-GTM/otterworks=gtm"
+
 serviceAccount:
   name: demo-ops-dashboard
   # IRSA role name; defaults to otterworks-demo-ops-dashboard-<environment>.

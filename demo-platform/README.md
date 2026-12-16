@@ -70,15 +70,27 @@ zero and wakes on check-out, so it costs a namespace and a database while nobody
 ## Continuous delivery
 A push to `workshop-<id>` or `demo-<id>` builds the services that changed and ships them to
 that branch's tenant (`.github/workflows/cd-tenant.yml`). If the branch has no tenant, CD
-creates one with a **72h TTL**; if it has one, CD redeploys in place and keeps the TTL it had,
-so shipping to an environment never extends its life. `workshop-derek` and `demo-derek` both
-map to tenant `derek`, and the dashboard rejects a redeploy from a branch other than the one
-the tenant was checked out from, so the two cannot quietly overwrite each other.
+creates one with a **72h TTL**; if it has one, CD redeploys in place and extends an ephemeral
+tenant to 72h from the push when its current expiry is sooner. It never shortens a manually
+longer TTL, and leaves persistent or pinned tenants alone. `workshop-derek` and `demo-derek`
+both map to tenant `derek`, and the dashboard rejects a redeploy from a branch other than the
+one the tenant was checked out from, so the two cannot quietly overwrite each other.
 
-CD holds no cluster credentials. The workflow assumes an OIDC role
-(`infra/terraform/iam_github_actions.tf`) trusted only for `main`, `workshop-*` and `demo-*` on
-this repo, which can push to ECR and read the dashboard passcode — nothing else. Deployment
-itself is `tenant.sh sync <branch>` against the dashboard API, exactly what a human would do.
+CD holds no cluster credentials. It uses separate OIDC roles for golden and branch builds:
+
+- `AWS_ROLE_ARN` remains the main-only role (`otterworks-github-actions`). It can write
+  golden `otterworks/*` repositories and read the dashboard passcode used to deploy t-main.
+- `AWS_BRANCH_ROLE_ARN` is the branch role (`otterworks-github-actions-branch`). It can write
+  only `otterworks-branch/*`, can pull golden images as build cache, and is explicitly denied
+  access to the dashboard passcode and its KMS key.
+
+The repository must also set `AWS_ACCOUNT_ID`. Branch deploys request a GitHub OIDC token
+with audience `otterworks-demo-ops` (or the optional `DEMO_OPS_OIDC_AUDIENCE` Actions
+repository variable) and call `tenant.sh ci-sync`; they do not use AWS credentials or the
+passcode. The dashboard's `CI_OIDC_AUDIENCE` must match that audience, and its
+`CI_TRUSTED_REPOS` setting lists allowed `owner/repo` values with optional
+`=<tenantPrefix>` mappings. Terraform configures branch-role trust separately from that
+dashboard allowlist.
 
 Pushes to `main` deploy the perpetual tenant, and deliberately cannot create it: CD makes
 ephemeral environments only, so a missing `t-main` is an error rather than a surprise
@@ -87,17 +99,21 @@ long-lived one.
 ### Shipping from a fork
 A fork ships to the same registry and the same control plane, so it needs three things:
 
-1. Its `owner/repo` added to `github_actions_trusted_repos` (`infra/terraform/variables.tf`),
-   then `terraform apply`. OIDC subjects name the repository, so the role refuses a fork until
-   it is listed. Forks are trusted for `workshop-*` and `demo-*` only: `main` is the golden app
-   and the perpetual environment, which this repo owns.
-2. The same two Actions settings this repo has — the `AWS_ROLE_ARN` secret and the
-   `AWS_ACCOUNT_ID` variable. GitHub also disables Actions on new forks; turn them on.
+1. Its `owner/repo` added to `github_actions_branch_repos` in
+   `infra/terraform/variables.tf`, then `terraform apply`. OIDC subjects name the repository,
+   and branch trust is restricted to `workshop-*` and `demo-*`; only the upstream repo owns
+   main and the perpetual environment.
+2. The `AWS_BRANCH_ROLE_ARN` secret and `AWS_ACCOUNT_ID` variable. The upstream repository
+   retains `AWS_ROLE_ARN` for its main role. GitHub also disables Actions on new forks; turn
+   them on.
 3. A `TENANT_PREFIX` repository **variable**, e.g. `gtm`. Without it, a `demo-derek` branch in
    either repo means tenant `derek` — the same namespace, database and hostname, redeployed
    out from under whoever is using it, with no branch mismatch for the dashboard to catch.
    With it, the fork's `demo-derek` is tenant `gtm-derek` at `t-gtm-derek.demo.otterworks.app`,
    and its images are tagged `tenant-gtm-derek` rather than colliding on `tenant-derek`.
+4. The dashboard's `CI_TRUSTED_REPOS` value must include `owner/repo=gtm` (or the
+   `owner/repo` form when no prefix is configured). If the workflow uses a custom
+   `DEMO_OPS_OIDC_AUDIENCE`, set the dashboard chart's `ciOidcAudience` to the same value.
 
 What a fork changes is service **images**. The runner deploys from the tree in its own image
 and checks out the tenant's branch from this repo, which a fork's branch is not in, so charts

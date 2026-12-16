@@ -17,6 +17,9 @@
 # stdin instead, and the session cookie lands in a jar with 0600 permissions
 # that is removed on exit.
 #
+# Branch CI uses `ci-sync` with a GitHub OIDC token and needs neither AWS
+# credentials nor the dashboard passcode.
+#
 # Usage:
 #   tenant.sh list
 #   tenant.sh checkout <id> [branch] [ttl]     # branch defaults to workshop-<id>
@@ -24,6 +27,7 @@
 #   tenant.sh extend   <id> <ttl>
 #   tenant.sh status   <id>
 #   tenant.sh sync     <branch> [image-tag]    # CD: redeploy, creating if absent
+#   tenant.sh ci-sync                       # CD: sync using GITHUB_OIDC_TOKEN
 #   tenant.sh persist  <id> true|false
 #   tenant.sh pin      <id> true|false        # never expire, still idle to zero
 #   tenant.sh wake     <id>                   # scale an idle tenant back up
@@ -179,7 +183,7 @@ warn_if_degraded() {
 # ------------------------------------------------------------------------------
 
 cmd="${1:-}"
-[ -n "${cmd}" ] || fail "usage: tenant.sh <list|checkout|checkin|extend|status> [args]"
+[ -n "${cmd}" ] || fail "usage: tenant.sh <list|checkout|checkin|extend|status|sync|ci-sync> [args]"
 shift || true
 
 case "${cmd}" in
@@ -320,6 +324,34 @@ case "${cmd}" in
     log "watch with: tenant.sh status ${id}"
     ;;
 
+  ci-sync)
+    [ -n "${GITHUB_OIDC_TOKEN:-}" ] || fail "GITHUB_OIDC_TOKEN is required"
+
+    # Feed the bearer header through curl's stdin config rather than argv.
+    response=""
+    code=""
+    response="$(printf 'header = "Authorization: Bearer %s"\n' "${GITHUB_OIDC_TOKEN}" |
+      curl -sS -K - -w '\n%{http_code}' -X POST "${OPS_HOST}/api/ci/sync")"
+    code="$(printf '%s' "${response}" | tail -n1)"
+    response="$(printf '%s' "${response}" | sed '$d')"
+
+    case "${code}" in
+      2*)
+        warn_if_degraded "${response}" || fail "CI sync was not enqueued -- check the runner"
+        id="$(printf '%s' "${response}" | jq -r '.tenant.id // .id // empty')"
+        job="$(printf '%s' "${response}" | jq -r '.job // empty')"
+        if [ -n "${job}" ]; then
+          log "${id}: ${job}"
+        else
+          printf '%s' "${response}" | jq -c '.tenant // .' | table
+        fi
+        [ -n "${id}" ] && log "watch with: tenant.sh status ${id}"
+        ;;
+      409) fail "conflict: $(printf '%s' "${response}" | jq -r '.error // .' 2>/dev/null || printf '%s' "${response}")" ;;
+      *)   fail "POST /api/ci/sync returned HTTP ${code}: ${response}" ;;
+    esac
+    ;;
+
   # Perpetual tenants are exempt from the reaper and from idle-suspend, so they
   # bill continuously. Deliberately a separate command from checkout.
   persist)
@@ -356,6 +388,6 @@ case "${cmd}" in
     ;;
 
   *)
-    fail "unknown command '${cmd}' -- expected list, checkout, checkin, extend, status, sync, persist, pin or wake"
+    fail "unknown command '${cmd}' -- expected list, checkout, checkin, extend, status, sync, ci-sync, persist, pin or wake"
     ;;
 esac

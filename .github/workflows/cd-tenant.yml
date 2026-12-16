@@ -52,6 +52,7 @@ jobs:
       matrix: ${{ steps.select.outputs.matrix }}
       image_tag: ${{ steps.select.outputs.image_tag }}
       tenant_tag: ${{ steps.select.outputs.tenant_tag }}
+      ecr_prefix: ${{ steps.select.outputs.ecr_prefix }}
       golden: ${{ steps.select.outputs.golden }}
       deploy: ${{ steps.select.outputs.deploy }}
     steps:
@@ -93,9 +94,15 @@ jobs:
           slug="$(branch_tag_slug "${GITHUB_REF_NAME}")"
           echo "tenant_tag=$(tenant_image_tag "$(branch_tenant_id "${GITHUB_REF_NAME}")")" >> "$GITHUB_OUTPUT"
           echo "image_tag=${TENANT_PREFIX:+${TENANT_PREFIX}-}${slug}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            ecr_prefix="otterworks/"
+          else
+            ecr_prefix="otterworks-branch/"
+          fi
+          echo "ecr_prefix=${ecr_prefix}" >> "$GITHUB_OUTPUT"
 
-          # Only this repository's main is the golden app. A fork publishing to
-          # `:main` would replace the image every other tenant falls back to.
+          # Keep this as defense in depth; IAM is the security boundary for
+          # preventing branch workflows from writing golden repositories.
           golden=false
           if [ "${GITHUB_REF_NAME}" = "main" ] && [ -z "${TENANT_PREFIX}" ]; then golden=true; fi
           echo "golden=${golden}" >> "$GITHUB_OUTPUT"
@@ -135,7 +142,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-to-assume: ${{ github.ref_name == 'main' && secrets.AWS_ROLE_ARN || secrets.AWS_BRANCH_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Login to ECR
@@ -155,7 +162,7 @@ jobs:
       - name: Check for existing image
         id: existing
         env:
-          REPOSITORY: otterworks/${{ matrix.service.name }}
+          REPOSITORY: ${{ needs.plan.outputs.ecr_prefix }}${{ matrix.service.name }}
           IMAGE_TAG: ${{ needs.plan.outputs.image_tag }}
         run: |
           set -euo pipefail
@@ -176,7 +183,7 @@ jobs:
           platforms: linux/amd64
           cache-from: type=gha,scope=${{ matrix.service.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
-          tags: ${{ steps.ecr.outputs.registry }}/otterworks/${{ matrix.service.name }}:${{ needs.plan.outputs.image_tag }}
+          tags: ${{ steps.ecr.outputs.registry }}/${{ needs.plan.outputs.ecr_prefix }}${{ matrix.service.name }}:${{ needs.plan.outputs.image_tag }}
 
       # Re-point each moving tag at the image just pushed. Untag, then re-tag
       # from the pushed manifest; the previous build stays reachable by its own
@@ -184,7 +191,7 @@ jobs:
       # known to exist, so a failed build leaves the environment deployable.
       - name: Move tags
         env:
-          REPOSITORY: otterworks/${{ matrix.service.name }}
+          REPOSITORY: ${{ needs.plan.outputs.ecr_prefix }}${{ matrix.service.name }}
           IMAGE_TAG: ${{ needs.plan.outputs.image_tag }}
           TENANT_TAG: ${{ needs.plan.outputs.tenant_tag }}
           GOLDEN: ${{ needs.plan.outputs.golden }}
@@ -236,17 +243,30 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
 
       - name: Configure AWS credentials
+        if: github.ref_name == 'main'
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-to-assume: ${{ github.ref_name == 'main' && secrets.AWS_ROLE_ARN || secrets.AWS_BRANCH_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # Creates the tenant with a 72h TTL if the branch has none, otherwise
-      # redeploys it in place and pushes its expiry back out to 72h. `main` is the perpetual tenant and must already
-      # exist -- CD deliberately cannot create a perpetual environment (see
-      # `tenant.sh persist`), so a missing t-main is an error, not a silent
-      # ephemeral tenant on the golden branch.
       - name: Sync tenant environment
+        if: github.ref_name == 'main'
         env:
           TENANT_PREFIX: ${{ vars.TENANT_PREFIX }}
         run: demo-platform/scripts/tenant.sh sync "${GITHUB_REF_NAME}"
+
+      - name: Request dashboard sync token
+        if: github.ref_name != 'main'
+        env:
+          AUD: ${{ vars.DEMO_OPS_OIDC_AUDIENCE || 'otterworks-demo-ops' }}
+        run: |
+          set -euo pipefail
+          response="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUD")"
+          token="$(jq -er '.value' <<<"$response")"
+          echo "::add-mask::$token"
+          printf 'GITHUB_OIDC_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
+
+      - name: Sync tenant environment
+        if: github.ref_name != 'main'
+        run: demo-platform/scripts/tenant.sh ci-sync

@@ -73,6 +73,12 @@ variable "ecr_repo_prefix" {
   default = "otterworks"
 }
 
+variable "branch_ecr_repo_prefix" {
+  description = "ECR repository namespace containing tenant branch images."
+  type        = string
+  default     = "otterworks-branch"
+}
+
 variable "monthly_budget_usd" {
   description = "Monthly cost budget for the otterworks platform, in USD. See demo-platform/docs/cost-and-scale.md for how this figure is derived."
   type        = number
@@ -136,23 +142,29 @@ variable "enable_github_actions_role" {
   default     = true
 }
 
-# owner/repo => the branch patterns (git ref names, may contain *) whose workflow
-# runs in that repository may assume the CD role.
-#
-# Downstream forks ship the same environments from the same registry, so they
-# are trusted too -- but only for the ephemeral branch prefixes. `main` is the
-# golden app and the perpetual environment, which this repository owns: a fork's
-# main is a copy of it, and deploying that copy would let anyone with write
-# access to a fork replace the environment everyone else demos from.
-variable "github_actions_trusted_repos" {
-  description = "Repositories (owner/repo) and the branch patterns whose workflow runs may assume the CD role."
-  type        = map(list(string))
-  default = {
-    "Cognition-Partner-Workshops/otterworks" = ["main", "workshop-*", "demo-*"]
-    "COG-GTM/otterworks"                     = ["workshop-*", "demo-*"]
-  }
+variable "github_actions_main_repos" {
+  description = "Repositories (owner/repo) whose main branch may assume the golden CD role."
+  type        = list(string)
+  default     = ["Cognition-Partner-Workshops/otterworks"]
 }
 
+variable "github_actions_branch_repos" {
+  description = "Repositories (owner/repo) and workshop-/demo- branch patterns that may assume the isolated branch CD role."
+  type        = map(list(string))
+  default = {
+    "Cognition-Partner-Workshops/otterworks" = ["workshop-*", "demo-*"]
+    "COG-GTM/otterworks"                     = ["workshop-*", "demo-*"]
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for refs in values(var.github_actions_branch_repos) : [
+        for ref in refs : can(regex("^(workshop|demo)-", ref))
+      ]
+    ]))
+    error_message = "Branch-role patterns must start with workshop- or demo-; main and unrestricted patterns are not allowed."
+  }
+}
 
 variable "creator_tag" {
   description = "Value of the `creator` tag applied to every resource in this layer"

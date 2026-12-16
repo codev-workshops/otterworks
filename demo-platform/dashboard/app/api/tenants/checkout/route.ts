@@ -1,7 +1,6 @@
 import { NextRequest } from "next/server";
 import { withSession, json, error } from "@/lib/api";
-import { appendAudit, checkout } from "@/lib/control";
-import { createRunnerJob } from "@/lib/jobs";
+import { createTenantAndDeploy } from "@/lib/tenant-actions";
 import { env } from "@/lib/env";
 import { isNeverTtl, isValidId, randomIdSuffix, sanitizeId, ttlToSeconds } from "@/lib/util";
 import type { CheckoutRequest, TenantTier } from "@/lib/types";
@@ -42,45 +41,18 @@ export const POST = withSession(async (req: NextRequest, { actor }) => {
   // or the URL in the dashboard points at an Ingress that was never created.
   const hostSuffix = persistent ? env.perpetualHostSuffix : env.hostSuffix;
 
-  const tenant = await checkout({
+  const result = await createTenantAndDeploy({
     id,
     owner,
     branch,
     tier,
     imageTag,
+    ttl: ttlStr,
     ttlSeconds,
     hostSuffix,
     persistent,
-  });
-
-  await appendAudit({
-    tenantId: id,
-    action: "checkout",
     actor,
-    detail: `branch=${branch} tier=${tier} ttl=${ttlStr}`,
   });
 
-  // Fire the deploy runner Job. If the runner image isn't configured yet the
-  // tenant record still exists (status=deploying) and the error surfaces.
-  try {
-    await createRunnerJob({
-      action: "deploy",
-      tenantId: id,
-      branch,
-      tier,
-      imageTag,
-      ttl: ttlStr,
-      hostSuffix,
-    });
-  } catch (err) {
-    await appendAudit({
-      tenantId: id,
-      action: "deploy_fail",
-      actor,
-      detail: err instanceof Error ? err.message : "job create failed",
-    });
-    return json({ tenant, warning: "deploy job not enqueued (runner not configured)" }, 202);
-  }
-
-  return json(tenant, 201);
+  return json(result.body, result.status);
 });

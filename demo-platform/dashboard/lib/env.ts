@@ -62,6 +62,27 @@ export const env = {
   get repoHttpsUrl(): string {
     return process.env.REPO_HTTPS_URL || "";
   },
+  get ciOidcAudience(): string {
+    return process.env.CI_OIDC_AUDIENCE || "otterworks-demo-ops";
+  },
+  get ciTrustedRepos(): Array<{ repository: string; tenantPrefix?: string }> {
+    return (process.env.CI_TRUSTED_REPOS || "")
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .flatMap((entry) => {
+        const [repository, tenantPrefix, ...extra] = entry.split("=");
+        if (
+          !repository ||
+          extra.length > 0 ||
+          !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) ||
+          (tenantPrefix !== undefined && !/^[A-Za-z0-9_.-]+$/.test(tenantPrefix))
+        ) {
+          return [];
+        }
+        return [{ repository, tenantPrefix }];
+      });
+  },
   // Services that are crash-looping BY DESIGN on the golden app (planted
   // workshop bugs, e.g. admin-service's Rails logger bug). A tenant whose only
   // unhealthy pods are these is still "active" — otherwise every tenant would
