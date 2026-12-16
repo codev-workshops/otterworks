@@ -38,4 +38,5 @@ redis = { version = "0.25", features = ["tokio-comp", "connection-manager"] }
 [dev-dependencies]
 actix-rt = "2"
 actix-web = "4"
+jsonschema = { version = "0.18", default-features = false }
 tokio = { version = "1", features = ["full", "test-util"] }

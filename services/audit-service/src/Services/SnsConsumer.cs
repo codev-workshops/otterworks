@@ -97,63 +97,17 @@ public class SnsConsumer : BackgroundService
     {
         try
         {
-            var snsMessage = TryParseSnsEnvelope(message.Body);
-            var eventBody = snsMessage ?? message.Body;
-
-            var fileEvent = JsonSerializer.Deserialize<FileEventMessage>(eventBody, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true,
-            });
-            if (fileEvent?.EventType == "file_shared")
-            {
-                var fileShareEvent = new AuditEvent
-                {
-                    Id = message.MessageId,
-                    UserId = fileEvent.OwnerId ?? "system",
-                    Action = "share",
-                    ResourceType = "file",
-                    ResourceId = fileEvent.FileId ?? string.Empty,
-                    Details = new Dictionary<string, string>
-                    {
-                        ["sharedWithUserId"] = fileEvent.SharedWithUserId ?? string.Empty,
-                    },
-                    Timestamp = fileEvent.Timestamp ?? DateTime.UtcNow,
-                };
-
-                await _repository.SaveEventAsync(fileShareEvent);
-                _logger.LogDebug("Processed file share SNS event for {FileId}", fileEvent.FileId);
-                await _sqsClient.DeleteMessageAsync(_queueUrl, message.ReceiptHandle, ct);
-                return;
-            }
-
-            var auditEvent = JsonSerializer.Deserialize<AuditEventMessage>(eventBody, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true,
-            });
-
-            if (auditEvent is null)
+            var entity = MapMessage(message.Body, message.MessageId);
+            if (entity is null)
             {
                 _logger.LogWarning("Failed to deserialize audit event from message {MessageId}", message.MessageId);
-                await _sqsClient.DeleteMessageAsync(_queueUrl, message.ReceiptHandle, ct);
-                return;
             }
-
-            var entity = new AuditEvent
+            else
             {
-                Id = message.MessageId,
-                UserId = auditEvent.UserId ?? "system",
-                Action = auditEvent.Action ?? "unknown",
-                ResourceType = auditEvent.ResourceType ?? "unknown",
-                ResourceId = auditEvent.ResourceId ?? string.Empty,
-                Details = auditEvent.Details,
-                IpAddress = auditEvent.IpAddress,
-                UserAgent = auditEvent.UserAgent,
-                Timestamp = auditEvent.Timestamp ?? DateTime.UtcNow,
-            };
-
-            await _repository.SaveEventAsync(entity);
-            _logger.LogDebug("Processed SNS event: {Action} on {ResourceType}/{ResourceId}",
-                entity.Action, entity.ResourceType, entity.ResourceId);
+                await _repository.SaveEventAsync(entity);
+                _logger.LogDebug("Processed SNS event: {Action} on {ResourceType}/{ResourceId}",
+                    entity.Action, entity.ResourceType, entity.ResourceId);
+            }
 
             await _sqsClient.DeleteMessageAsync(_queueUrl, message.ReceiptHandle, ct);
         }
@@ -161,6 +115,56 @@ public class SnsConsumer : BackgroundService
         {
             _logger.LogError(ex, "Failed to process message {MessageId}", message.MessageId);
         }
+    }
+
+    public static AuditEvent? MapMessage(string body, string messageId)
+    {
+        var snsMessage = TryParseSnsEnvelope(body);
+        var eventBody = snsMessage ?? body;
+
+        var fileEvent = JsonSerializer.Deserialize<FileEventMessage>(eventBody, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+        });
+        if (fileEvent?.EventType == "file_shared")
+        {
+            return new AuditEvent
+            {
+                Id = messageId,
+                UserId = fileEvent.OwnerId ?? "system",
+                Action = "share",
+                ResourceType = "file",
+                ResourceId = fileEvent.FileId ?? string.Empty,
+                Details = new Dictionary<string, string>
+                {
+                    ["sharedWithUserId"] = fileEvent.SharedWithUserId ?? string.Empty,
+                },
+                Timestamp = fileEvent.Timestamp ?? DateTime.UtcNow,
+            };
+        }
+
+        var auditEvent = JsonSerializer.Deserialize<AuditEventMessage>(eventBody, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+        });
+
+        if (auditEvent is null)
+        {
+            return null;
+        }
+
+        return new AuditEvent
+        {
+            Id = messageId,
+            UserId = auditEvent.UserId ?? "system",
+            Action = auditEvent.Action ?? "unknown",
+            ResourceType = auditEvent.ResourceType ?? "unknown",
+            ResourceId = auditEvent.ResourceId ?? string.Empty,
+            Details = auditEvent.Details,
+            IpAddress = auditEvent.IpAddress,
+            UserAgent = auditEvent.UserAgent,
+            Timestamp = auditEvent.Timestamp ?? DateTime.UtcNow,
+        };
     }
 
     private static string? TryParseSnsEnvelope(string body)

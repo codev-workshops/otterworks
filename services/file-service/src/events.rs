@@ -91,33 +91,14 @@ impl EventPublisher {
         mime_type: &str,
         size_bytes: u64,
     ) -> Result<(), ServiceError> {
-        let event = FileEvent {
-            event_type: "file_uploaded".into(),
-            file_id: file_id.to_string(),
-            owner_id: owner_id.to_string(),
-            folder_id: folder_id.map(|f| f.to_string()),
-            shared_with: None,
-            timestamp: Utc::now().to_rfc3339(),
-            name: Some(name.to_string()),
-            mime_type: Some(mime_type.to_string()),
-            size_bytes: Some(size_bytes),
-        };
-        self.publish(&event).await
+        self.publish(&FileEvent::uploaded(
+            file_id, owner_id, folder_id, name, mime_type, size_bytes,
+        ))
+        .await
     }
 
     pub async fn file_deleted(&self, file_id: &Uuid, owner_id: &Uuid) -> Result<(), ServiceError> {
-        let event = FileEvent {
-            event_type: "file_deleted".into(),
-            file_id: file_id.to_string(),
-            owner_id: owner_id.to_string(),
-            folder_id: None,
-            shared_with: None,
-            timestamp: Utc::now().to_rfc3339(),
-            name: None,
-            mime_type: None,
-            size_bytes: None,
-        };
-        self.publish(&event).await
+        self.publish(&FileEvent::deleted(file_id, owner_id)).await
     }
 
     pub async fn file_shared(
@@ -126,33 +107,12 @@ impl EventPublisher {
         owner_id: &Uuid,
         shared_with: &Uuid,
     ) -> Result<(), ServiceError> {
-        let event = FileEvent {
-            event_type: "file_shared".into(),
-            file_id: file_id.to_string(),
-            owner_id: owner_id.to_string(),
-            folder_id: None,
-            shared_with: Some(shared_with.to_string()),
-            timestamp: Utc::now().to_rfc3339(),
-            name: None,
-            mime_type: None,
-            size_bytes: None,
-        };
-        self.publish(&event).await
+        self.publish(&FileEvent::shared(file_id, owner_id, shared_with))
+            .await
     }
 
     pub async fn file_trashed(&self, file_id: &Uuid, owner_id: &Uuid) -> Result<(), ServiceError> {
-        let event = FileEvent {
-            event_type: "file_trashed".into(),
-            file_id: file_id.to_string(),
-            owner_id: owner_id.to_string(),
-            folder_id: None,
-            shared_with: None,
-            timestamp: Utc::now().to_rfc3339(),
-            name: None,
-            mime_type: None,
-            size_bytes: None,
-        };
-        self.publish(&event).await
+        self.publish(&FileEvent::trashed(file_id, owner_id)).await
     }
 
     pub async fn file_restored(
@@ -164,18 +124,10 @@ impl EventPublisher {
         mime_type: &str,
         size_bytes: u64,
     ) -> Result<(), ServiceError> {
-        let event = FileEvent {
-            event_type: "file_restored".into(),
-            file_id: file_id.to_string(),
-            owner_id: owner_id.to_string(),
-            folder_id: folder_id.map(|f| f.to_string()),
-            shared_with: None,
-            timestamp: Utc::now().to_rfc3339(),
-            name: Some(name.to_string()),
-            mime_type: Some(mime_type.to_string()),
-            size_bytes: Some(size_bytes),
-        };
-        self.publish(&event).await
+        self.publish(&FileEvent::restored(
+            file_id, owner_id, folder_id, name, mime_type, size_bytes,
+        ))
+        .await
     }
 
     pub async fn file_updated(
@@ -187,18 +139,10 @@ impl EventPublisher {
         mime_type: &str,
         size_bytes: u64,
     ) -> Result<(), ServiceError> {
-        let event = FileEvent {
-            event_type: "file_updated".into(),
-            file_id: file_id.to_string(),
-            owner_id: owner_id.to_string(),
-            folder_id: folder_id.map(|f| f.to_string()),
-            shared_with: None,
-            timestamp: Utc::now().to_rfc3339(),
-            name: Some(name.to_string()),
-            mime_type: Some(mime_type.to_string()),
-            size_bytes: Some(size_bytes),
-        };
-        self.publish(&event).await
+        self.publish(&FileEvent::updated(
+            file_id, owner_id, folder_id, name, mime_type, size_bytes,
+        ))
+        .await
     }
 
     pub async fn file_moved(
@@ -207,18 +151,113 @@ impl EventPublisher {
         owner_id: &Uuid,
         folder_id: Option<&Uuid>,
     ) -> Result<(), ServiceError> {
-        let event = FileEvent {
-            event_type: "file_moved".into(),
+        self.publish(&FileEvent::moved(file_id, owner_id, folder_id))
+            .await
+    }
+}
+
+impl FileEvent {
+    fn base(event_type: &str, file_id: &Uuid, owner_id: &Uuid) -> Self {
+        Self {
+            event_type: event_type.into(),
             file_id: file_id.to_string(),
             owner_id: owner_id.to_string(),
-            folder_id: folder_id.map(|f| f.to_string()),
+            folder_id: None,
             shared_with: None,
             timestamp: Utc::now().to_rfc3339(),
             name: None,
             mime_type: None,
             size_bytes: None,
-        };
-        self.publish(&event).await
+        }
+    }
+
+    fn with_metadata(
+        mut self,
+        folder_id: Option<&Uuid>,
+        name: &str,
+        mime_type: &str,
+        size_bytes: u64,
+    ) -> Self {
+        self.folder_id = folder_id.map(|f| f.to_string());
+        self.name = Some(name.to_string());
+        self.mime_type = Some(mime_type.to_string());
+        self.size_bytes = Some(size_bytes);
+        self
+    }
+
+    pub fn uploaded(
+        file_id: &Uuid,
+        owner_id: &Uuid,
+        folder_id: Option<&Uuid>,
+        name: &str,
+        mime_type: &str,
+        size_bytes: u64,
+    ) -> Self {
+        Self {
+            event_type: "file_uploaded".into(),
+            ..Self::base("", file_id, owner_id)
+        }
+        .with_metadata(folder_id, name, mime_type, size_bytes)
+    }
+
+    pub fn deleted(file_id: &Uuid, owner_id: &Uuid) -> Self {
+        Self {
+            event_type: "file_deleted".into(),
+            ..Self::base("", file_id, owner_id)
+        }
+    }
+
+    pub fn shared(file_id: &Uuid, owner_id: &Uuid, shared_with: &Uuid) -> Self {
+        Self {
+            event_type: "file_shared".into(),
+            shared_with: Some(shared_with.to_string()),
+            ..Self::base("", file_id, owner_id)
+        }
+    }
+
+    pub fn trashed(file_id: &Uuid, owner_id: &Uuid) -> Self {
+        Self {
+            event_type: "file_trashed".into(),
+            ..Self::base("", file_id, owner_id)
+        }
+    }
+
+    pub fn restored(
+        file_id: &Uuid,
+        owner_id: &Uuid,
+        folder_id: Option<&Uuid>,
+        name: &str,
+        mime_type: &str,
+        size_bytes: u64,
+    ) -> Self {
+        Self {
+            event_type: "file_restored".into(),
+            ..Self::base("", file_id, owner_id)
+        }
+        .with_metadata(folder_id, name, mime_type, size_bytes)
+    }
+
+    pub fn updated(
+        file_id: &Uuid,
+        owner_id: &Uuid,
+        folder_id: Option<&Uuid>,
+        name: &str,
+        mime_type: &str,
+        size_bytes: u64,
+    ) -> Self {
+        Self {
+            event_type: "file_updated".into(),
+            ..Self::base("", file_id, owner_id)
+        }
+        .with_metadata(folder_id, name, mime_type, size_bytes)
+    }
+
+    pub fn moved(file_id: &Uuid, owner_id: &Uuid, folder_id: Option<&Uuid>) -> Self {
+        Self {
+            event_type: "file_moved".into(),
+            folder_id: folder_id.map(|f| f.to_string()),
+            ..Self::base("", file_id, owner_id)
+        }
     }
 }
 
@@ -263,5 +302,86 @@ mod tests {
         let json = serde_json::to_string(&event).unwrap();
         assert!(json.contains(&folder.to_string()));
         assert!(json.contains("folderId"));
+    }
+
+    mod contract {
+        use super::*;
+        use serde_json::Value;
+
+        const SCHEMA: &str = include_str!("../../../shared/events/schemas/file-events.json");
+
+        fn assert_conforms(event: &FileEvent) -> Value {
+            let instance = serde_json::to_value(event).unwrap();
+            let schema: Value = serde_json::from_str(SCHEMA).unwrap();
+            let event_type = instance["eventType"].as_str().unwrap().to_string();
+            let definition = schema["definitions"]
+                .as_object()
+                .unwrap()
+                .values()
+                .find(|d| d["properties"]["eventType"]["const"] == event_type.as_str())
+                .unwrap_or_else(|| panic!("{event_type} is not defined in file-events.json"))
+                .clone();
+            let compiled = jsonschema::JSONSchema::options()
+                .with_draft(jsonschema::Draft::Draft7)
+                .should_validate_formats(true)
+                .compile(&definition)
+                .unwrap();
+            if let Err(errors) = compiled.validate(&instance) {
+                let messages: Vec<String> = errors.map(|e| format!("{}: {e}", e.instance_path)).collect();
+                panic!("{event_type} violates file-events.json: {messages:?}\n{instance}");
+            }
+            instance
+        }
+
+        #[test]
+        fn file_uploaded_conforms() {
+            let event = assert_conforms(&FileEvent::uploaded(
+                &Uuid::new_v4(),
+                &Uuid::new_v4(),
+                None,
+                "report.pdf",
+                "application/pdf",
+                42,
+            ));
+            assert_eq!(event["fileName"], "report.pdf");
+            assert!(event.get("name").is_none());
+        }
+
+        #[test]
+        fn file_uploaded_into_folder_conforms() {
+            assert_conforms(&FileEvent::uploaded(
+                &Uuid::new_v4(),
+                &Uuid::new_v4(),
+                Some(&Uuid::new_v4()),
+                "a.txt",
+                "text/plain",
+                1,
+            ));
+        }
+
+        #[test]
+        fn file_shared_conforms_with_permission() {
+            let event = assert_conforms(&FileEvent::shared(
+                &Uuid::new_v4(),
+                &Uuid::new_v4(),
+                &Uuid::new_v4(),
+            ));
+            assert_eq!(event["permission"], "editor");
+        }
+
+        #[test]
+        fn file_deleted_conforms_with_deleted_by() {
+            assert_conforms(&FileEvent::deleted(&Uuid::new_v4(), &Uuid::new_v4()));
+        }
+
+        #[test]
+        fn file_lifecycle_events_conform() {
+            let (file, owner) = (Uuid::new_v4(), Uuid::new_v4());
+            assert_conforms(&FileEvent::trashed(&file, &owner));
+            assert_conforms(&FileEvent::restored(&file, &owner, None, "a", "text/plain", 1));
+            assert_conforms(&FileEvent::updated(&file, &owner, None, "b", "text/plain", 1));
+            assert_conforms(&FileEvent::moved(&file, &owner, Some(&Uuid::new_v4())));
+            assert_conforms(&FileEvent::moved(&file, &owner, None));
+        }
     }
 }

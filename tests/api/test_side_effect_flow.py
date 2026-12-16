@@ -150,3 +150,87 @@ def test_report_generation_reaches_terminal_state(api_client):
         description="report terminal status",
     )
     assert terminal_report["status"] in {"COMPLETED", "FAILED"}
+
+
+def test_file_share_audit_row_records_permission(api_client):
+    owner = api_client.register_user("side-effect-share-audit-owner")
+    collaborator = api_client.register_user("side-effect-share-audit-collab")
+
+    upload_response = api_client.client.post(
+        "/api/v1/files/upload",
+        headers=owner.auth_headers,
+        files={"file": ("audit.txt", b"audit body", "text/plain")},
+    )
+    assert upload_response.status_code == 201, upload_response.text
+    file_id = upload_response.json()["file"]["id"]
+    api_client.created_files.append(file_id)
+
+    share_response = api_client.client.post(
+        f"/api/v1/files/{file_id}/share",
+        headers=owner.auth_headers,
+        json={"shared_with": collaborator.id, "permission": "editor", "shared_by": owner.id},
+    )
+    assert share_response.status_code == 201, share_response.text
+
+    def share_audit_rows():
+        response = api_client.client.get(
+            "/api/v1/audit/events",
+            headers=owner.auth_headers,
+            params={"resource": file_id, "page": 1, "size": 20},
+        )
+        if response.status_code != 200:
+            return []
+        return [e for e in response.json().get("events", []) if e.get("action") == "share"]
+
+    rows = api_client.poll_until(share_audit_rows, description="file share audit row")
+    row = rows[0]
+    assert row["userId"] == owner.id
+    assert row["resourceType"] == "file"
+    assert row["details"]["permission"] == "editor"
+    assert row["details"]["sharedWithUserId"] == collaborator.id
+
+
+def test_comment_notifies_document_owner_and_mentioned_user(api_client):
+    owner = api_client.register_user("side-effect-comment-owner")
+    commenter = api_client.register_user("side-effect-comment-author")
+    mentioned = api_client.register_user("side-effect-comment-mentioned")
+    document = api_client.create_document(owner, f"Comment flow {api_client.run_id}", "body")
+
+    comment_response = api_client.client.post(
+        f"/api/v1/documents/{document['id']}/comments",
+        headers=commenter.auth_headers,
+        json={"author_id": commenter.id, "content": f"@{mentioned.id} can you check this?"},
+    )
+    assert comment_response.status_code == 201, comment_response.text
+    comment_id = comment_response.json()["id"]
+
+    def notifications_for(user):
+        def probe():
+            response = api_client.client.get(
+                "/api/v1/notifications",
+                headers=user.auth_headers,
+                params={"user_id": user.id, "page": 1, "page_size": 20},
+            )
+            if response.status_code != 200:
+                return []
+            return response.json().get("data", [])
+
+        return probe
+
+    owner_notifications = api_client.poll_until(
+        notifications_for(owner),
+        lambda items: any(n.get("type") == "comment_added" for n in items),
+        description="comment_added notification for document owner",
+    )
+    comment_notification = next(n for n in owner_notifications if n["type"] == "comment_added")
+    assert comment_notification["resourceId"] == comment_id
+    assert comment_notification["actorId"] == commenter.id
+
+    mention_notifications = api_client.poll_until(
+        notifications_for(mentioned),
+        lambda items: any(n.get("type") == "user_mentioned" for n in items),
+        description="user_mentioned notification for mentioned user",
+    )
+    mention = next(n for n in mention_notifications if n["type"] == "user_mentioned")
+    assert mention["resourceId"] == document["id"]
+    assert mention["actorId"] == commenter.id

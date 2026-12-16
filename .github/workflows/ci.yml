@@ -46,6 +46,7 @@ jobs:
       report-service: ${{ steps.changes.outputs.report-service }}
       legacy-portal: ${{ steps.changes.outputs.legacy-portal }}
       api-tests: ${{ steps.changes.outputs.api-tests }}
+      event-contracts: ${{ steps.changes.outputs.event-contracts }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: dorny/paths-filter@d1c1ffe0248fe513906c8e24db8ea791d46f8590 # v3
@@ -58,20 +59,26 @@ jobs:
               - 'services/auth-service/**'
             file-service:
               - 'services/file-service/**'
+              - 'shared/events/**'
             document-service:
               - 'services/document-service/**'
+              - 'shared/events/**'
             collab-service:
               - 'services/collab-service/**'
+              - 'shared/events/**'
             notification-service:
               - 'services/notification-service/**'
+              - 'shared/events/**'
             search-service:
               - 'services/search-service/**'
+              - 'shared/events/**'
             analytics-service:
               - 'services/analytics-service/**'
             admin-service:
               - 'services/admin-service/**'
             audit-service:
               - 'services/audit-service/**'
+              - 'shared/events/**'
             web-app:
               - 'frontend/client-app/**'
             admin-dashboard:
@@ -87,6 +94,11 @@ jobs:
               - 'services/report-service/**'
             legacy-portal:
               - 'services/legacy-portal/**'
+            event-contracts:
+              - 'shared/events/**'
+              - 'tests/contract/**'
+              - 'services/*/src/**'
+              - 'services/document-service/app/**'
             api-tests:
               - 'tests/api/**'
               - 'tests/compliance/**'
@@ -453,6 +465,20 @@ jobs:
       - run: terraform fmt -check -recursive
       - run: terraform init -backend=false
       - run: terraform validate
+
+  # Event schema contracts (shared/events/schemas/) - static producer/schema checks
+  event-contracts:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.event-contracts == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r tests/contract/requirements.txt
+      - run: python -m pytest tests/contract/test_event_contract.py -q
+      - run: python -m pytest tests/contract/test_event_bus_contract.py --collect-only -q
 
   # Black-box API flow test validation
   api-flow-tests:
