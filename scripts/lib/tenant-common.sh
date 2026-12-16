@@ -28,6 +28,7 @@ AWS_REGION="${AWS_REGION:-us-east-1}"
 KUBE_BACKEND="${KUBE_BACKEND:-k3s}"
 EKS_CLUSTER="${EKS_CLUSTER:-otterworks-dev}"
 ECR_PREFIX="otterworks/"
+BRANCH_ECR_PREFIX="otterworks-branch/"
 SYSTEM_NAMESPACE="otterworks-system"   # holds the reaper CronJob + RBAC
 INGRESS_NAMESPACE="ingress-nginx"
 

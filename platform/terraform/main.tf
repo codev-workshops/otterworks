@@ -39,6 +39,24 @@ provider "aws" {
   }
 }
 
+locals {
+  ecr_service_names = [
+    "api-gateway",
+    "auth-service",
+    "file-service",
+    "document-service",
+    "collab-service",
+    "notification-service",
+    "search-service",
+    "analytics-service",
+    "admin-service",
+    "audit-service",
+    "report-service",
+    "web-app",
+    "admin-dashboard",
+  ]
+}
+
 # --- VPC ---
 
 module "vpc" {
@@ -86,23 +104,17 @@ moved {
 module "ecr" {
   source = "./modules/ecr"
 
-  project     = "otterworks"
-  environment = var.environment
-  ecr_prefix  = var.ecr_prefix
+  project       = "otterworks"
+  environment   = var.environment
+  ecr_prefix    = var.ecr_prefix
+  service_names = local.ecr_service_names
+}
 
-  service_names = [
-    "api-gateway",
-    "auth-service",
-    "file-service",
-    "document-service",
-    "collab-service",
-    "notification-service",
-    "search-service",
-    "analytics-service",
-    "admin-service",
-    "audit-service",
-    "report-service",
-    "web-app",
-    "admin-dashboard",
-  ]
+module "ecr_branch" {
+  source = "./modules/ecr"
+
+  project       = "otterworks"
+  environment   = var.environment
+  ecr_prefix    = var.branch_ecr_prefix
+  service_names = local.ecr_service_names
 }

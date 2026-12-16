@@ -24,6 +24,7 @@ interface Bucket {
 }
 
 const buckets = new Map<string, Bucket>();
+const ipOnlyBuckets = new Map<string, Bucket>();
 let globalBucket: Bucket = { count: 0, windowStart: 0, lastAttempt: 0 };
 
 export interface RateResult {
@@ -75,6 +76,33 @@ export function checkRateLimit(ip: string, now: number = Date.now()): RateResult
   return { allowed: true, retryAfterMs: 0, remaining: MAX_ATTEMPTS - b.count };
 }
 
+// Public CI auth failures must not consume the login limiter's global budget.
+export function checkRateLimitByIp(ip: string, now: number = Date.now()): RateResult {
+  let b = ipOnlyBuckets.get(ip);
+  if (!b || now - b.windowStart > WINDOW_MS) {
+    b = { count: 0, windowStart: now, lastAttempt: 0 };
+    ipOnlyBuckets.set(ip, b);
+  }
+
+  if (b.count >= MAX_ATTEMPTS) {
+    return {
+      allowed: false,
+      retryAfterMs: b.windowStart + WINDOW_MS - now,
+      remaining: 0,
+    };
+  }
+
+  if (b.count > 0) {
+    const backoff = BASE_BACKOFF_MS * 2 ** (b.count - 1);
+    const waited = now - b.lastAttempt;
+    if (waited < backoff) {
+      return { allowed: false, retryAfterMs: backoff - waited, remaining: MAX_ATTEMPTS - b.count };
+    }
+  }
+
+  return { allowed: true, retryAfterMs: 0, remaining: MAX_ATTEMPTS - b.count };
+}
+
 /** Record a failed attempt (advances the backoff + count) on both layers. */
 export function recordFailure(ip: string, now: number = Date.now()): void {
   const b = buckets.get(ip) ?? { count: 0, windowStart: now, lastAttempt: 0 };
@@ -86,6 +114,13 @@ export function recordFailure(ip: string, now: number = Date.now()): void {
   if (globalBucket.count === 0) globalBucket.windowStart = now;
   globalBucket.count += 1;
   globalBucket.lastAttempt = now;
+}
+
+export function recordIpFailure(ip: string, now: number = Date.now()): void {
+  const b = ipOnlyBuckets.get(ip) ?? { count: 0, windowStart: now, lastAttempt: 0 };
+  b.count += 1;
+  b.lastAttempt = now;
+  ipOnlyBuckets.set(ip, b);
 }
 
 /** Clear per-IP and global state on a successful login. */

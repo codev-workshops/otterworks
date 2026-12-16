@@ -444,26 +444,45 @@ log "Logging into ECR to resolve image tags..."
 aws ecr get-login-password --region "${AWS_REGION}" | \
   docker login --username AWS --password-stdin "${ECR_REGISTRY}" >/dev/null 2>&1 || true
 tag_exists() {
-  aws ecr describe-images --repository-name "${ECR_PREFIX}$1" --image-ids "imageTag=$2" \
+  aws ecr describe-images --repository-name "$1" --image-ids "imageTag=$2" \
     --region "${AWS_REGION}" >/dev/null 2>&1
 }
 
-# CI publishes each service a branch changed as `tenant-<id>` (and `main` for
-# the golden app), so a tenant runs its branch's build of the services that
-# branch touched and the golden build of everything else. There is deliberately
-# no "newest image in the repo" fallback: that is whichever branch built last,
-# i.e. another tenant's code, and it once put a customer skin on t-main.
+# Branch images live in a separate repository namespace because ECR has no
+# image-tag IAM condition key. The perpetual `main` tenant is pinned to golden
+# repositories; other tenants prefer their own branch image, then golden.
 TENANT_TAG=""
 [ -n "${TENANT_BRANCH_ARG}" ] &&
   TENANT_TAG="$(tenant_image_tag "${ATTENDEE_ID}")"
 
-resolve_tag() {
-  local service="$1"
-  if [ -n "${TENANT_TAG}" ] && tag_exists "${service}" "${TENANT_TAG}"; then
-    echo "${TENANT_TAG}"; return 0
+resolve_image() {
+  local service="$1" requested_tag="$2"
+  local golden_repo="${ECR_PREFIX}${service}"
+  local branch_repo="${BRANCH_ECR_PREFIX}${service}"
+
+  if [ "${ATTENDEE_ID}" = "main" ]; then
+    local golden_tag="${requested_tag:-main}"
+    if tag_exists "${golden_repo}" "${golden_tag}"; then
+      printf '%s\t%s\n' "${golden_repo}" "${golden_tag}"
+    fi
+    return 0
   fi
-  if tag_exists "${service}" main; then
-    echo "main"; return 0
+
+  if [ -n "${requested_tag}" ]; then
+    if tag_exists "${golden_repo}" "${requested_tag}"; then
+      printf '%s\t%s\n' "${golden_repo}" "${requested_tag}"
+    elif tag_exists "${branch_repo}" "${requested_tag}"; then
+      printf '%s\t%s\n' "${branch_repo}" "${requested_tag}"
+    fi
+    return 0
+  fi
+
+  if [ -n "${TENANT_TAG}" ] && tag_exists "${branch_repo}" "${TENANT_TAG}"; then
+    printf '%s\t%s\n' "${branch_repo}" "${TENANT_TAG}"
+    return 0
+  fi
+  if tag_exists "${golden_repo}" main; then
+    printf '%s\t%s\n' "${golden_repo}" main
   fi
 }
 
@@ -473,11 +492,15 @@ deploy_service() {
   local chart_dir="${REPO_ROOT}/infrastructure/helm/${service}"
   [ -d "${chart_dir}" ] || { warn "No chart for ${service}, skipping"; return 0; }
 
-  local tag="${IMAGE_TAG_OVERRIDE}"
+  local requested_tag="${IMAGE_TAG_OVERRIDE}"
   # Per-service image tag override: BUG_IMAGE_TAG_<service_with_underscores>
   local var="BUG_IMAGE_TAG_${service//-/_}"
-  [ -n "${!var:-}" ] && tag="${!var}"
-  [ -z "${tag}" ] && tag="$(resolve_tag "${service}")"
+  [ -n "${!var:-}" ] && requested_tag="${!var}"
+  local repo="" tag="" resolved
+  resolved="$(resolve_image "${service}" "${requested_tag}")"
+  if [ -n "${resolved}" ]; then
+    IFS=$'\t' read -r repo tag <<< "${resolved}"
+  fi
   if [ -z "${tag}" ] || [ "${tag}" = "None" ]; then
     err "No :main image in ECR for ${service}; rebuild the golden images (cd-tenant.yml on main, rebuild_all) instead of deploying another branch's build."
     return 1
@@ -486,7 +509,7 @@ deploy_service() {
   # changing, which would leave the pod template identical and roll nothing
   # out. Pin the digest so every retag is a new pod template.
   local digest
-  if ! digest="$(aws ecr describe-images --repository-name "${ECR_PREFIX}${service}" \
+  if ! digest="$(aws ecr describe-images --repository-name "${repo}" \
       --image-ids "imageTag=${tag}" --region "${AWS_REGION}" \
       --query 'imageDetails[0].imageDigest' --output text)" \
      || [ -z "${digest}" ] || [ "${digest}" = "None" ]; then
@@ -520,7 +543,7 @@ deploy_service() {
   log "Deploying ${service} (tag ${tag})..."
   helm upgrade --install "${service}" "${chart_dir}" \
     --namespace "${NS}" \
-    --set image.repository="${ECR_REGISTRY}/${ECR_PREFIX}${service}" \
+    --set image.repository="${ECR_REGISTRY}/${repo}" \
     --set image.tag="${tag}" \
     "${EXTRA_ARGS[@]}" \
     "${secret_args[@]}" \

@@ -62,6 +62,10 @@ spec:
               value: {{ .Values.perpetualTenantIds | quote }}
             - name: PERPETUAL_HOST_SUFFIX
               value: {{ .Values.perpetualHostSuffix | quote }}
+            - name: CI_OIDC_AUDIENCE
+              value: {{ .Values.ciOidcAudience | quote }}
+            - name: CI_TRUSTED_REPOS
+              value: {{ .Values.ciTrustedRepos | quote }}
             {{- if .Values.repoHttpsUrl }}
             - name: REPO_HTTPS_URL
               value: {{ .Values.repoHttpsUrl | quote }}

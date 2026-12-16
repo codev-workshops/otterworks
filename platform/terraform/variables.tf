@@ -87,6 +87,12 @@ variable "ecr_prefix" {
   default     = "otterworks/"
 }
 
+variable "branch_ecr_prefix" {
+  description = "Prefix for isolated branch-build ECR repositories"
+  type        = string
+  default     = "otterworks-branch/"
+}
+
 variable "creator_tag" {
   description = "Value of the `creator` tag applied to every resource in this layer"
   type        = string

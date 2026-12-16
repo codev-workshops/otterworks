@@ -35,6 +35,12 @@ variable "oidc_issuer" {
   default = "https://oidc.otterworks.app"
 }
 
+variable "branch_ecr_prefix" {
+  description = "Prefix for ECR repositories containing tenant branch images."
+  type        = string
+  default     = "otterworks-branch/"
+}
+
 provider "aws" {
   region = var.aws_region
 
@@ -129,6 +135,7 @@ resource "aws_iam_role_policy" "ecr" {
         Action = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
         Resource = [
           "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/otterworks/*",
+          "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${var.branch_ecr_prefix}*",
           "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/otterworks-odl/*",
         ]
       }
