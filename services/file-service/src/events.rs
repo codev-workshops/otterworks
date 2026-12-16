@@ -370,7 +370,9 @@ mod tests {
                 .compile(&definition)
                 .unwrap();
             if let Err(errors) = compiled.validate(&instance) {
-                let messages: Vec<String> = errors.map(|e| format!("{}: {e}", e.instance_path)).collect();
+                let messages: Vec<String> = errors
+                    .map(|e| format!("{}: {e}", e.instance_path))
+                    .collect();
                 panic!("{event_type} violates file-events.json: {messages:?}\n{instance}");
             }
             instance
@@ -416,8 +418,11 @@ mod tests {
         #[test]
         fn file_deleted_conforms_with_deleted_by() {
             let actor = Uuid::new_v4();
-            let event =
-                assert_conforms(&FileEvent::deleted(&Uuid::new_v4(), &Uuid::new_v4(), &actor));
+            let event = assert_conforms(&FileEvent::deleted(
+                &Uuid::new_v4(),
+                &Uuid::new_v4(),
+                &actor,
+            ));
             assert_eq!(event["deletedBy"], actor.to_string());
         }
 
@@ -425,8 +430,22 @@ mod tests {
         fn file_lifecycle_events_conform() {
             let (file, owner) = (Uuid::new_v4(), Uuid::new_v4());
             assert_conforms(&FileEvent::trashed(&file, &owner));
-            assert_conforms(&FileEvent::restored(&file, &owner, None, "a", "text/plain", 1));
-            assert_conforms(&FileEvent::updated(&file, &owner, None, "b", "text/plain", 1));
+            assert_conforms(&FileEvent::restored(
+                &file,
+                &owner,
+                None,
+                "a",
+                "text/plain",
+                1,
+            ));
+            assert_conforms(&FileEvent::updated(
+                &file,
+                &owner,
+                None,
+                "b",
+                "text/plain",
+                1,
+            ));
             assert_conforms(&FileEvent::moved(&file, &owner, Some(&Uuid::new_v4())));
             assert_conforms(&FileEvent::moved(&file, &owner, None));
         }

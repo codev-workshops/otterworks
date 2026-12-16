@@ -23,7 +23,7 @@ const schema = JSON.parse(
     'utf8',
   ),
 );
-const ajv = new Ajv({ allErrors: true, strict: false });
+const ajv = new Ajv({ strict: false });
 addFormats(ajv);
 const validators = new Map(
   Object.values(

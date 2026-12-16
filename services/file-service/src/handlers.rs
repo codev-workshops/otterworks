@@ -536,7 +536,12 @@ pub async fn share_file(
     meta.put_share(&share).await?;
 
     let _ = events
-        .file_shared(&file_id, &file.owner_id, &body.shared_with, &body.permission)
+        .file_shared(
+            &file_id,
+            &file.owner_id,
+            &body.shared_with,
+            &body.permission,
+        )
         .await;
 
     tracing::info!(file_id = %file_id, shared_with = %body.shared_with, "File shared");
