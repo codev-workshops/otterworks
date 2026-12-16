@@ -23,7 +23,7 @@ from app.schemas.document import (
     DocumentUpdate,
     DocumentVersionResponse,
 )
-from app.services.document_query_repository import DocumentQueryRepository
+from app.services.document_query_repository import DocumentQueryRepository, resolve_order
 from app.services.document_service import DocumentService
 from app.services.export_archive import ExportArchive
 from app.services.render_cache import render_cache
@@ -226,8 +226,11 @@ async def _do_filter_documents(
             limit=size,
             offset=(page - 1) * size,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid filter: {exc}") from exc
+        logger.warning("document_filter_failed", error=type(exc).__name__)
+        raise HTTPException(status_code=400, detail="Invalid filter") from exc
     return DocumentListResponse(
         items=[DocumentResponse.model_validate(row) for row in rows],
         total=total,
@@ -267,6 +270,10 @@ async def list_documents(
     db: AsyncSession = Depends(get_db),
 ):
     """List documents with optional filtering and pagination."""
+    try:
+        resolve_order(sort, direction)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     effective_owner = owner_id or _extract_user_id(request)
     if _is_filtered(title, content_type, sort, direction):
         return await _do_filter_documents(
@@ -301,6 +308,10 @@ async def list_documents_no_slash(
     db: AsyncSession = Depends(get_db),
 ):
     """List documents (no trailing slash)."""
+    try:
+        resolve_order(sort, direction)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     effective_owner = owner_id or _extract_user_id(request)
     if _is_filtered(title, content_type, sort, direction):
         return await _do_filter_documents(

@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import structlog
-from sqlalchemy import text
+from sqlalchemy import column, false, func, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger()
@@ -30,6 +30,20 @@ COLUMNS = (
     "updated_at",
 )
 
+SORTABLE_COLUMNS = frozenset(COLUMNS)
+SORT_DIRECTIONS = ("asc", "desc")
+_documents = table("documents", *(column(c) for c in COLUMNS))
+
+
+def resolve_order(sort: str, direction: str):
+    if sort not in SORTABLE_COLUMNS:
+        raise ValueError("Unsupported sort column")
+    normalized_direction = direction.lower()
+    if normalized_direction not in SORT_DIRECTIONS:
+        raise ValueError("Unsupported sort direction")
+    column_ = _documents.c[sort]
+    return column_.asc() if normalized_direction == "asc" else column_.desc()
+
 
 class DocumentQueryRepository:
     """Reads the document table for the list endpoint's metadata filters."""
@@ -43,17 +57,22 @@ class DocumentQueryRepository:
         title_contains: str | None,
         content_type: str | None,
         folder_id: str | None = None,
-    ) -> str:
-        clauses = ["is_deleted = false", "is_template = false"]
+    ) -> list:
+        columns = _documents.c
+        clauses = [columns.is_deleted == false(), columns.is_template == false()]
         if owner_id:
-            clauses.append(f"owner_id = '{owner_id}'")
+            clauses.append(columns.owner_id == owner_id)
         if folder_id:
-            clauses.append(f"folder_id = '{folder_id}'")
+            clauses.append(columns.folder_id == folder_id)
         if title_contains:
-            clauses.append(f"lower(title) LIKE lower('%{title_contains}%')")
+            escaped = title_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = "%" + escaped + "%"
+            clauses.append(
+                func.lower(columns.title).like(func.lower(pattern), escape="\\")
+            )
         if content_type:
-            clauses.append(f"content_type = '{content_type}'")
-        return " AND ".join(clauses)
+            clauses.append(columns.content_type == content_type)
+        return clauses
 
     async def count_documents(
         self,
@@ -64,15 +83,11 @@ class DocumentQueryRepository:
         folder_id: str | None = None,
     ) -> int:
         """Count documents matching the metadata filters."""
-        sql = (
-            "SELECT count(*) FROM documents WHERE "
-            + self._where(owner_id, title_contains, content_type, folder_id)
+        result = await self.db.execute(
+            select(func.count())
+            .select_from(_documents)
+            .where(*self._where(owner_id, title_contains, content_type, folder_id))
         )
-        # The interpolated statement is the OW-SEC-401 lab fixture (see
-        # security/equivalence/findings.yaml); the refactor removes the
-        # interpolation and this suppression together.
-        # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
-        result = await self.db.execute(text(sql))
         return int(result.scalar_one())
 
     async def search_documents(
@@ -88,15 +103,14 @@ class DocumentQueryRepository:
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """Return document rows matching the metadata filters, newest first."""
-        sql = (
-            f"SELECT {', '.join(COLUMNS)} FROM documents WHERE "
-            + self._where(owner_id, title_contains, content_type, folder_id)
-            + f" ORDER BY {sort} {direction} LIMIT {limit} OFFSET {offset}"
+        order = resolve_order(sort, direction)
+        statement = (
+            select(*(_documents.c[x] for x in COLUMNS))
+            .where(*self._where(owner_id, title_contains, content_type, folder_id))
+            .order_by(order)
+            .limit(int(limit))
+            .offset(int(offset))
         )
         logger.debug("document_filter_query", sort=sort, direction=direction)
-        # The interpolated statement is the OW-SEC-401 lab fixture (see
-        # security/equivalence/findings.yaml); the refactor removes the
-        # interpolation and this suppression together.
-        # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
-        result = await self.db.execute(text(sql))
+        result = await self.db.execute(statement)
         return [dict(row._mapping) for row in result]
