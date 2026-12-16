@@ -7,12 +7,14 @@ from uuid import UUID
 import psycopg
 
 from app.domain import EntitlementRow, PlanRow, SubscriptionRow
+from app.telemetry import DB_QUERY_DURATION
 
 
 class PostgresPlansRepository:
     def __init__(self, connection: psycopg.Connection) -> None:
         self.connection = connection
 
+    @DB_QUERY_DURATION.labels("list_plans").time()
     def list_plans(self) -> list[PlanRow]:
         rows = self.connection.execute(
             """
@@ -33,6 +35,7 @@ class PostgresPlansRepository:
             for row in rows
         ]
 
+    @DB_QUERY_DURATION.labels("find_entitlements").time()
     def find_entitlements(self, tenant_id: UUID) -> list[EntitlementRow]:
         rows = self.connection.execute(
             """
@@ -60,6 +63,7 @@ class PostgresPlansRepository:
             for row in rows
         ]
 
+    @DB_QUERY_DURATION.labels("list_subscriptions").time()
     def list_subscriptions(self, tenant_id: UUID) -> list[SubscriptionRow]:
         rows = self.connection.execute(
             """
@@ -82,6 +86,7 @@ class PostgresPlansRepository:
             for row in rows
         ]
 
+    @DB_QUERY_DURATION.labels("update_subscription").time()
     def update_subscription(self, subscription_id: UUID, ends_on: date, status: str) -> None:
         self.connection.execute(
             """
@@ -92,6 +97,7 @@ class PostgresPlansRepository:
             (ends_on, status, subscription_id),
         )
 
+    @DB_QUERY_DURATION.labels("insert_subscription").time()
     def insert_subscription(
         self,
         subscription_id: UUID,

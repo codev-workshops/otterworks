@@ -107,6 +107,16 @@ scrape_configs:
         regex: "(.+):\\d+"
         replacement: "${1}"
 
+  - job_name: billing-service
+    scrape_interval: 15s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["billing-service:8097"]
+        labels:
+          service: billing-service
+          language: python
+          tier: backend
+
   - job_name: notification-service
     scrape_interval: 15s
     metrics_path: /metrics

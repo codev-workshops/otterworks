@@ -41,7 +41,9 @@ def test_repeated_plan_change_returns_conflict(monkeypatch) -> None:
         return [CREATED], CREATED
 
     monkeypatch.setattr(main, "migrate", lambda: None)
+    monkeypatch.setattr(main, "refresh_active_counts", lambda: None)
     monkeypatch.setattr(main, "connect", FakeConnection)
+    monkeypatch.setattr(main, "plan_change_direction", lambda *_args: "lateral")
     monkeypatch.setattr(main, "change_plan", fake_change_plan)
     with TestClient(main.app) as client:
         payload = {"plan_id": str(PLAN), "effective_on": "2026-03-01"}
