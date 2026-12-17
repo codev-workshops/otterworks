@@ -114,3 +114,74 @@ where
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, web, App, HttpResponse};
+
+    #[actix_rt::test]
+    async fn test_request_id_middleware_records_metrics_with_header_and_generated_id() {
+        let app = test::init_service(App::new().wrap(RequestId).route(
+            "/mw-test/{id}",
+            web::get().to(|| async { HttpResponse::Ok().body("ok") }),
+        ))
+        .await;
+
+        let before = HTTP_REQUESTS_TOTAL
+            .with_label_values(&["GET", "/mw-test/{id}", "200"])
+            .get();
+        let before_hist_count = HTTP_REQUEST_DURATION
+            .with_label_values(&["GET", "/mw-test/{id}"])
+            .get_sample_count();
+
+        // Request with explicit X-Request-ID header
+        let req1 = test::TestRequest::get()
+            .uri("/mw-test/42")
+            .insert_header(("x-request-id", "req-custom-123"))
+            .to_request();
+        let resp1 = test::call_service(&app, req1).await;
+        assert_eq!(resp1.status(), actix_web::http::StatusCode::OK);
+
+        // Request without X-Request-ID header (exercises UUID fallback)
+        let req2 = test::TestRequest::get().uri("/mw-test/99").to_request();
+        let resp2 = test::call_service(&app, req2).await;
+        assert_eq!(resp2.status(), actix_web::http::StatusCode::OK);
+
+        let after = HTTP_REQUESTS_TOTAL
+            .with_label_values(&["GET", "/mw-test/{id}", "200"])
+            .get();
+        let after_hist_count = HTTP_REQUEST_DURATION
+            .with_label_values(&["GET", "/mw-test/{id}"])
+            .get_sample_count();
+
+        assert_eq!(after, before + 2);
+        assert_eq!(after_hist_count, before_hist_count + 2);
+
+        let rendered = render_metrics();
+        assert!(rendered.contains("http_requests_total"));
+        assert!(rendered.contains("http_request_duration_seconds"));
+    }
+
+    #[actix_rt::test]
+    async fn test_request_id_middleware_unmatched_route_records_unmatched_label() {
+        let app = test::init_service(App::new().wrap(RequestId).route(
+            "/only-here",
+            web::get().to(|| async { HttpResponse::Ok().finish() }),
+        ))
+        .await;
+
+        let before = HTTP_REQUESTS_TOTAL
+            .with_label_values(&["GET", "unmatched", "404"])
+            .get();
+
+        let req = test::TestRequest::get().uri("/does-not-exist").to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), actix_web::http::StatusCode::NOT_FOUND);
+
+        let after = HTTP_REQUESTS_TOTAL
+            .with_label_values(&["GET", "unmatched", "404"])
+            .get();
+        assert_eq!(after, before + 1);
+    }
+}
