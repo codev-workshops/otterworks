@@ -264,4 +264,103 @@ mod tests {
         assert!(json.contains(&folder.to_string()));
         assert!(json.contains("folderId"));
     }
+
+    #[actix_rt::test]
+    async fn test_event_publisher_standard_and_fifo_and_unconfigured() {
+        use crate::test_support::TestEnv;
+        use std::sync::atomic::Ordering;
+
+        let file_id = Uuid::new_v4();
+        let owner_id = Uuid::new_v4();
+        let folder_id = Uuid::new_v4();
+        let shared_with = Uuid::new_v4();
+
+        // Standard topic publishes all event types
+        let env = TestEnv::new().await;
+        env.events
+            .file_uploaded(
+                &file_id,
+                &owner_id,
+                Some(&folder_id),
+                "doc.txt",
+                "text/plain",
+                42,
+            )
+            .await
+            .unwrap();
+        env.events.file_deleted(&file_id, &owner_id).await.unwrap();
+        env.events
+            .file_shared(&file_id, &owner_id, &shared_with)
+            .await
+            .unwrap();
+        env.events.file_trashed(&file_id, &owner_id).await.unwrap();
+        env.events
+            .file_restored(
+                &file_id,
+                &owner_id,
+                Some(&folder_id),
+                "doc.txt",
+                "text/plain",
+                42,
+            )
+            .await
+            .unwrap();
+        env.events
+            .file_updated(
+                &file_id,
+                &owner_id,
+                Some(&folder_id),
+                "doc2.txt",
+                "text/plain",
+                42,
+            )
+            .await
+            .unwrap();
+        env.events
+            .file_moved(&file_id, &owner_id, Some(&folder_id))
+            .await
+            .unwrap();
+
+        let published = env.state.published_events();
+        assert_eq!(published.len(), 7);
+        assert!(published[0].message.contains("file_uploaded"));
+        assert!(published[0].message_group_id.is_none());
+
+        // FIFO topic includes MessageGroupId and MessageDeduplicationId
+        let fifo_env = TestEnv::with_options(
+            1024,
+            Some("arn:aws:sns:us-east-1:000000000000:file-events.fifo".into()),
+        )
+        .await;
+        fifo_env
+            .events
+            .file_trashed(&file_id, &owner_id)
+            .await
+            .unwrap();
+        let fifo_events = fifo_env.state.published_events();
+        assert_eq!(fifo_events.len(), 1);
+        assert_eq!(
+            fifo_events[0].message_group_id.as_deref(),
+            Some("file_trashed")
+        );
+        assert!(fifo_events[0].message_deduplication_id.is_some());
+
+        // Error path maps to ServiceError::SnsError
+        fifo_env.state.sns_fail.store(true, Ordering::SeqCst);
+        let err = fifo_env
+            .events
+            .file_deleted(&file_id, &owner_id)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ServiceError::SnsError(_)));
+
+        // Unconfigured topic_arn skips publish without error
+        let noop_env = TestEnv::with_options(1024, None).await;
+        noop_env
+            .events
+            .file_deleted(&file_id, &owner_id)
+            .await
+            .unwrap();
+        assert!(noop_env.state.published_events().is_empty());
+    }
 }

@@ -125,3 +125,103 @@ impl S3Client {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TestEnv;
+    use std::sync::atomic::Ordering;
+
+    #[actix_rt::test]
+    async fn test_s3_upload_download_copy_delete_roundtrip() {
+        let env = TestEnv::new().await;
+
+        let payload = Bytes::from_static(b"hello otterworks storage");
+        env.s3
+            .upload_object("files/u1/doc.txt", payload.clone(), "text/plain")
+            .await
+            .expect("upload should succeed");
+
+        let downloaded = env
+            .s3
+            .download_object("files/u1/doc.txt")
+            .await
+            .expect("download should succeed");
+        assert_eq!(downloaded, payload);
+
+        env.s3
+            .copy_object("files/u1/doc.txt", "files/u1/doc-v2.txt")
+            .await
+            .expect("copy should succeed");
+        let copied = env
+            .s3
+            .download_object("files/u1/doc-v2.txt")
+            .await
+            .expect("copied object should be downloadable");
+        assert_eq!(copied, payload);
+
+        env.s3
+            .delete_object("files/u1/doc.txt")
+            .await
+            .expect("delete should succeed");
+        let err = env
+            .s3
+            .download_object("files/u1/doc.txt")
+            .await
+            .expect_err("deleted object should return error");
+        assert!(matches!(err, ServiceError::S3Error(msg) if msg.contains("download failed")));
+    }
+
+    #[actix_rt::test]
+    async fn test_s3_presigned_download_url_success_and_invalid_expiry() {
+        let env = TestEnv::new().await;
+
+        let url = env
+            .s3
+            .presigned_download_url("files/u1/report.pdf", 3600)
+            .await
+            .expect("presign should succeed");
+        assert!(url.starts_with(&env.aws_endpoint));
+        assert!(url.contains("/otterworks-files/files/u1/report.pdf"));
+        assert!(url.contains("X-Amz-Signature="));
+        assert!(url.contains("X-Amz-Expires=3600"));
+
+        // S3 presigned URLs cannot exceed 7 days (604800s)
+        let err = env
+            .s3
+            .presigned_download_url("files/u1/report.pdf", 604_801)
+            .await
+            .expect_err("expiry over 7 days should fail");
+        assert!(matches!(err, ServiceError::S3Error(msg) if msg.contains("presign config error")));
+    }
+
+    #[actix_rt::test]
+    async fn test_s3_operations_map_errors_to_s3_error() {
+        let env = TestEnv::new().await;
+
+        // Copy from missing source key -> 404 -> S3Error
+        let copy_err = env
+            .s3
+            .copy_object("files/missing", "files/dest")
+            .await
+            .expect_err("copy missing source should fail");
+        assert!(matches!(copy_err, ServiceError::S3Error(msg) if msg.contains("copy failed")));
+
+        // Force S3 backend errors for upload, download, delete
+        env.state.s3_fail.store(true, Ordering::SeqCst);
+
+        let upload_err = env
+            .s3
+            .upload_object("files/fail.txt", Bytes::from_static(b"x"), "text/plain")
+            .await
+            .expect_err("upload should fail");
+        assert!(matches!(upload_err, ServiceError::S3Error(msg) if msg.contains("upload failed")));
+
+        let delete_err = env
+            .s3
+            .delete_object("files/fail.txt")
+            .await
+            .expect_err("delete should fail");
+        assert!(matches!(delete_err, ServiceError::S3Error(msg) if msg.contains("delete failed")));
+    }
+}
